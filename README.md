@@ -1,3 +1,11 @@
+<p align="center"><img src="assets/banner.png" alt="YTune: YouTube Music in the PS5's own Music card"></p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/PS5_firmware-13.20-e0203c?style=for-the-badge&labelColor=3a0a12" alt="PS5 firmware 13.20">
+  <img src="https://img.shields.io/badge/status-experimental-ff5a1f?style=for-the-badge&labelColor=3a0a12" alt="Status: experimental">
+  <img src="https://img.shields.io/badge/license-GPL--3.0-e0203c?style=for-the-badge&labelColor=3a0a12" alt="License: GPL-3.0">
+</p>
+
 # YTune
 
 YouTube Music on a modified PS5, inside the console's own Music card, playing in the background over games.
@@ -10,6 +18,8 @@ music service. No phone, PC or USB drive has to stay connected, and no Spotify a
 > The features below are confirmed on that console. The code here is a cleaned-up version of that build: it passes the
 > tests, but this exact version has not run on a console yet.
 
+<img src="assets/line.svg" alt="" width="100%">
+
 ## Features
 
 - Your playlists, liked songs and albums in the Music card, up to 1500 songs each
@@ -18,6 +28,8 @@ music service. No phone, PC or USB drive has to stay connected, and no Spotify a
 - A web page to control it from a phone or PC on the same network: `http://<PS5-IP>:5757`
 - Sign in by QR code, on the console
 
+<img src="assets/line.svg" alt="" width="100%">
+
 ## Use
 
 You need a PS5 that can load ELF payloads. There are no ready-made downloads: build the two files below.
@@ -25,6 +37,8 @@ You need a PS5 that can load ELF payloads. There are no ready-made downloads: bu
 1. Restart the console. Never load YTune over a copy that is already running.
 2. Load your kernel payload (kstuff), then `ytune-card.elf`. The menus restart once.
 3. Wait for the "YTune: ready" notice, then load `ytune-app.elf` to open the page and sign in.
+
+<img src="assets/line.svg" alt="" width="100%">
 
 ## Privacy and security
 
@@ -35,6 +49,8 @@ You need a PS5 that can load ELF payloads. There are no ready-made downloads: bu
 - Logs are in `/data/ytm/ytm.log` and `/data/spotify-card/`. They contain song and playlist names, playlist ids and
   searches. Read them before you attach them to an issue.
 - YTune talks to YouTube and Google only. It has no server of its own and collects nothing.
+
+<img src="assets/line.svg" alt="" width="100%">
 
 ## Build
 
@@ -50,12 +66,16 @@ On Linux or WSL, with `clang`/`lld` 18, `g++`, `python3` and `node`:
 Set them in the environment or in a `local.env` file, then run `bash compile.sh`. It runs the tests first and writes
 both files to `dist/`.
 
+<img src="assets/line.svg" alt="" width="100%">
+
 ## How it is organised
 
 - `app/`: the player, the web page and the YouTube library
 - `card/`: the code that enters the PS5 menus (`payload/`) and the script that runs in the Music card (`js/spcard.js`)
 - `transport/`: the audio engine
 - `tests/`: run on every build
+
+<img src="assets/line.svg" alt="" width="100%">
 
 ## Credits
 
@@ -65,6 +85,8 @@ both files to `dist/`.
 - [ps5-spotify-card](https://github.com/Maksio2019/ps5-spotify-card) by Maksio2019: the Music card hook (MIT)
 - [ps5-discord-ng](https://github.com/geodox/ps5-discord-ng) by geodox: process attach and hook discovery (MIT)
 - [shsrv](https://github.com/ps5-payload-dev/shsrv) by John Törnblom: the ELF loader (GPL-3.0-or-later)
+
+<img src="assets/line.svg" alt="" width="100%">
 
 ## License
 
