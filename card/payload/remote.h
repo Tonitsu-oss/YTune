@@ -70,7 +70,7 @@ static int remote_wait(struct remote *r, int ms, lwpid_t *who, int *sig) {
         pid_t w = waitpid(r->pid, &st, WNOHANG);
         if (w == -1 && errno != EINTR) return remote_fail(r, "wait");
         if (w == r->pid) {
-            if (!WIFSTOPPED(st)) return remote_fail(r, "the process ended");
+            if (!WIFSTOPPED(st)) { errno = WIFSIGNALED(st) ? WTERMSIG(st) : 0; return remote_fail(r, "the process ended, signal"); }
             struct ptrace_lwpinfo li;
             memset(&li, 0, sizeof(li));
             if (pt(PT_LWPINFO, r->pid, &li, sizeof(li))) return remote_fail(r, "thread info");
@@ -172,7 +172,8 @@ static int remote_syscall(struct remote *r, uintptr_t gadget, int nr, const uint
     }
     pt(PT_CLEARSTEP, r->tid, 0, 0);
     bak.r_rflags &= ~0x100;
-    if (pt(PT_SETREGS, r->tid, &bak, 0)) return remote_fail(r, "restore registers");
+    /* a failed step has already said why: keep that reason */
+    if (pt(PT_SETREGS, r->tid, &bak, 0) && !rc) return remote_fail(r, "restore registers");
     return rc;
 }
 

@@ -7,4 +7,6 @@
 #include "library_parse.h"
 
 std::vector<AccountPlaylist> library_items(const std::string &kind, std::string &error); // kind: "albums" or "artists"
-bool library_open(const std::string &id, std::string &name, std::vector<Track> &tracks, std::string &error);
+struct ArtistSection { std::string title; std::vector<LibraryItem> items; };
+std::vector<ArtistSection> artist_releases(const std::string &mix, std::string &name); // albums, then singles
+bool library_open(const std::string &wanted, std::string &name, std::vector<Track> &tracks, std::string &error);

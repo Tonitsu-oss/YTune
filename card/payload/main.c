@@ -197,23 +197,24 @@ static int install_attached(struct remote *t, uintptr_t gadget) {
     size_t n = 0;
     char *js = load_script(&n);
     if (!js) return -1;
-    uintptr_t script = remote_mmap(t, gadget, SCRIPT_CAP);
+    uintptr_t ours = (uintptr_t)cur - CAVE_SP_HOOK_EVAL;
+    uint64_t magic = 0;
+    int known = !rd(pid, ours, &magic, 8) && !memcmp(&magic, "SPCARD01", 8);
+    /* One call for both: menus that are still starting sometimes die while they make one for us. */
+    uintptr_t cave = remote_mmap(t, gadget, CAVE_SIZE + SCRIPT_CAP);
+    uintptr_t script = cave ? cave + CAVE_SIZE : 0;
     int bad = script && wr(pid, script, js, n + 1);
     free(js);
     if (!script) { say("no memory for the script: %s (%d)", t->why, t->err); return -2; }
     if (bad) { say("cannot place the script"); return -1; }
 
-    uintptr_t ours = (uintptr_t)cur - CAVE_SP_HOOK_EVAL;
-    uint64_t magic = 0;
-    if (!rd(pid, ours, &magic, 8) && !memcmp(&magic, "SPCARD01", 8)) {
+    if (known) {
         struct jsi_buf b = {ours + offsetof(struct cave_ctx, buf_vtable), n, script};
         if (wr(pid, ours + offsetof(struct cave_ctx, script), &b, sizeof(b))) return -1;
         say("already installed, script refreshed");
         return 0;
     }
 
-    uintptr_t cave = remote_mmap(t, gadget, CAVE_SIZE);
-    if (!cave) { say("no memory for the cave: %s (%d)", t->why, t->err); return -2; }
     uint8_t *img = calloc(1, CAVE_SIZE);
     if (!img) return -1;
     memcpy(img, cave_bin, sizeof(cave_bin));
@@ -288,7 +289,7 @@ volatile int msn_card_ready;
 
 int main(void) {
     signal(SIGPIPE, SIG_IGN);
-    syscall(SYS_thr_set_name, -1, "spotify-card.elf");
+    syscall(SYS_thr_set_name, -1, "ytune-card.elf");
     mkdir(DIR, 0755);
     int s = listen_local();
     if (s < 0) { toast("YTune card: already running"); return 0; }
@@ -306,9 +307,10 @@ int main(void) {
 
     pid_t pid = find_pid("SceShellUI");
     int rc = pid > 0 && hermes_ready(pid) ? install(pid) : -1;
-    if (rc < 0) { toast("YTune card: install failed, see /data/spotify-card/log.txt"); return 1; }
+    if (rc < 0) usleep(1500000); /* when the attempt took the menus down, they come back and are hooked below */
+    if (rc < 0 && find_pid("SceShellUI") == pid) { toast("YTune card: install failed, see /data/spotify-card/log.txt"); return 1; }
     /* The card is already loaded, so the menus have to start once more with the hook in place. */
-    shellui_coord_request("YTune card", pid, 0, 0);
+    if (rc >= 0) shellui_coord_request("YTune card", pid, SHELLUI_COORD_IMMEDIATE, SHELLUI_COORD_IMMEDIATE);
 
     time_t restarts[4] = {0};
     for (unsigned tick = 0;; tick++) {
@@ -333,6 +335,6 @@ int main(void) {
         for (int i = 0; i < 300 && find_pid("SceShellUI") == pid && !hermes_ready(pid); i++) usleep(50000);
         rc = install(pid);
         if (rc < 0) say("reinstall failed");
-        else if (planned) msn_card_ready = 1;
+        else msn_card_ready = 1; /* also when the planned restart crashed and this one is the recovery */
     }
 }

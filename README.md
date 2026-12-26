@@ -14,14 +14,14 @@ music service. No phone, PC or USB drive has to stay connected, and no Spotify a
 
 > **Experimental.** Tested on one console, firmware 13.20 only. Its hooks and offsets are for that firmware.
 > It changes running system processes: use it at your own risk.
-> The features below are confirmed on that console. The code here is a cleaned-up version of that build: it passes the
-> tests, but this exact version, also the one in the v0.1.0 download, has not run on a console yet.
+> v0.2.0 runs on that console.
 
 <img src="assets/line.svg" alt="" width="100%">
 
 ## Features
 
 - Your playlists, liked songs and albums in the Music card, up to 1500 songs each
+- On the web page, the artists you subscribe to, with their albums and singles
 - Play, pause, skip, seek, volume, shuffle and repeat from the console's own controls
 - Song title, artist and square cover art in the PS menu
 - A web page to control it from a phone or PC on the same network: `http://<PS5-IP>:5757`
@@ -103,6 +103,8 @@ To stop the music program, press **Turn off** on the page. To remove YTune from 
 | **install failed** or **the menus kept restarting** | Restart the console and try again. If it repeats, open an issue with your firmware version and `/data/spotify-card/log.txt` |
 | **could not open the browser** | Open `http://<PS5-IP>:5757` on your phone or PC |
 | The page does not open on the phone | Check that the phone is on the same network as the PS5, not on mobile data or guest Wi-Fi |
+| **The PS5 could not reach YouTube or Google** (older versions only say **resolve** or **connect**) | Check the console's internet connection and DNS. If your PS5 uses nanoDNS, load it before YTune. A DNS or firewall that blocks updates may block Google too: allow `googleapis.com`, `youtube.com`, `googlevideo.com` and `ytimg.com`, and keep Sony's update servers blocked |
+| The menus restart twice | Wait for **YTune: ready**. This can happen right after a console restart, and YTune recovers by itself |
 | The sign-in code expired | Press **Sign in to YouTube** again for a new one |
 
 Read the [privacy notes](#privacy-and-security) before you share a log.

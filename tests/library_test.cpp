@@ -27,5 +27,32 @@ int main()
     songs_parse(yyjson_doc_get_root(a), true, name, out, seen);
     assert(name == "Album" && out.size() == 2);
     assert(out[0].title == "First" && out[0].subtitle == "Singer" && out[1].title == "Second" && out[1].subtitle == "Guest");
+    const char artists[] = R"({"tileRenderer":{"onSelectCommand":{"watchPlaylistEndpoint":{"playlistId":"RDEMx"}},
+        "metadata":{"tileMetadataRenderer":{"title":{"simpleText":"Singer"},"lines":[{"lineRenderer":{"items":[{"lineItemRenderer":{"text":{"simpleText":"Mix"}}}]}}]}}}})";
+    yyjson_doc *s = yyjson_read(artists, sizeof artists - 1, 0);
+    assert(s);
+    out.clear();
+    library_parse(yyjson_doc_get_root(s), false, out, seen);
+    assert(out.size() == 1 && out[0].id == "RDEMx" && out[0].title == "Singer" && out[0].subtitle.empty() && library_id(out[0].id));
+    const char mix[] = R"([{"playlistPanelVideoRenderer":{"videoId":"ccccccccccc","title":{"runs":[{"text":"One"}]},"longBylineText":{"runs":[
+        {"text":"Other","navigationEndpoint":{"browseEndpoint":{"browseId":"UCother"}}},{"text":"Singer","navigationEndpoint":{"browseEndpoint":{"browseId":"UCsinger"}}}]}}},
+      {"playlistPanelVideoRenderer":{"videoId":"ddddddddddd","title":{"runs":[{"text":"Two"}]},"longBylineText":{"runs":[
+        {"text":"Singer","navigationEndpoint":{"browseEndpoint":{"browseId":"UCsinger"}}}]}}},
+      {"musicShelfRenderer":{"bottomEndpoint":{"browseEndpoint":{"browseId":"VLOLAK5uy_top"}}}}])";
+    yyjson_doc *m = yyjson_read(mix, sizeof mix - 1, 0);
+    assert(m);
+    out.clear();
+    const auto channels = mix_parse(yyjson_doc_get_root(m), out);
+    assert(channels.size() == 2 && channels[0] == "UCsinger" && out.size() == 2 && out[0].subtitle == "Other");
+    assert(top_songs(yyjson_doc_get_root(m)) == "OLAK5uy_top");
+    const char page[] = R"([{"musicTwoRowItemRenderer":{"title":{"runs":[{"text":"Disc"}]},"subtitle":{"runs":[{"text":"Single"},{"text":" • 2026"}]},
+        "navigationEndpoint":{"browseEndpoint":{"browseId":"MPREb_1"}},"thumbnailRenderer":{"thumbnails":[{"url":"https://s"},{"url":"https://b"}]},
+        "thumbnailOverlay":{"watchPlaylistEndpoint":{"playlistId":"OLAK5uy_d"}}}},
+      {"musicTwoRowItemRenderer":{"title":{"runs":[{"text":"Playlist"}]},"navigationEndpoint":{"browseEndpoint":{"browseId":"VLPL1"}},
+        "thumbnailOverlay":{"watchPlaylistEndpoint":{"playlistId":"PL1"}}}}])";
+    yyjson_doc *p = yyjson_read(page, sizeof page - 1, 0);
+    assert(p);
+    const auto discs = releases_parse(yyjson_doc_get_root(p));
+    assert(discs.size() == 1 && discs[0].id == "OLAK5uy_d" && discs[0].title == "Disc" && discs[0].subtitle == "Single • 2026" && discs[0].thumb == "https://b");
     puts("library ok");
 }

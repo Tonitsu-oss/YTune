@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 static const char *const PAGE = R"HTML(<!doctype html>
-<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="en"><meta charset="utf-8"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>YTune</title><link rel="icon" href="/logo.png">
 <style>
 *{box-sizing:border-box}
@@ -26,7 +26,7 @@ small{color:#a8a8ad;display:block;white-space:nowrap;overflow:hidden;text-overfl
 .line{display:flex;gap:14px;align-items:center;width:100%;border-radius:12px;background:none;text-align:left;padding:8px 12px}
 .line .art{width:52px;height:52px;border-radius:8px;background:#ffffff12 center/cover;flex:none}
 .line div:last-child{min-width:0}.line.now{background:#ff3d5226}.line.now b{color:#ff6b7b}
-h2{margin:6px 0 14px}
+h2{margin:6px 0 14px}.grid+h2{margin-top:30px}
 #bar{position:fixed;left:0;right:0;bottom:0;background:#17171af2;padding:14px 4vw;display:flex;gap:16px;align-items:center;flex-wrap:wrap;border-top:1px solid #ffffff14}
 #cover{width:64px;height:64px;border-radius:10px;background:#ffffff12 center/cover}
 #what{flex:1 1 0;min-width:180px}
@@ -53,32 +53,40 @@ h2{margin:6px 0 14px}
 var $=function(id){return document.getElementById(id)},st={queue:[]},tab="playlists",turn=0,e=encodeURIComponent;
 var thumb=function(id){return "https://i.ytimg.com/vi/"+id+"/mqdefault.jpg"};
 function api(p){return fetch("/api/"+p,{headers:{"X-YTM":"1"}}).then(function(r){return r.json()})}
+// curl's one-word failures mean nothing to a reader; the word stays, for bug reports
+function why(x){var m=/^(resolve|connect|timeout|tls)$|answered 0\b/.exec(x||"");return m?"The PS5 could not reach YouTube or Google"+(m[1]?" ("+m[1]+")":"")+". Check its internet connection and DNS.":x||""}
 function el(tag,cls,text){var d=document.createElement(tag);if(cls)d.className=cls;if(text)d.textContent=text;return d}
-function art(url){var a=el("div","art");if(url)a.style.backgroundImage='url("'+encodeURI(decodeURI(url))+'")';return a}
+// no-referrer above: Google answers 429 to covers asked for by a page at 127.0.0.1, which is where the console opens this
+function art(url){var a=el("div","art");if(url)a.style.backgroundImage='url("'+encodeURI(decodeURI(url)).replace(/=w\d+-h\d+/,"=w300-h300")+'")';return a}
 function entry(cls,img,title,sub,go){var b=el("button",cls),t=el("div");t.append(el("b","",title),el("small","",sub));b.append(art(img),t);b.onclick=go;return b}
 function mark(name){tab=name;turn++;$("err").textContent="";[].forEach.call(document.querySelectorAll("[data-tab]"),function(b){b.className=b.dataset.tab==name?"on":""})}
 function load(path,draw){var mine=turn;$("main").replaceChildren(el("p","","Loading…"));
- api(path).then(function(r){if(mine!=turn)return;$("err").textContent=r.error||"";$("main").replaceChildren();draw(r)})
+ api(path).then(function(r){if(mine!=turn)return;$("err").textContent=why(r.error);$("main").replaceChildren();draw(r)})
  .catch(function(){if(mine==turn)$("main").replaceChildren(el("p","","Failed. Press the tab again."))})}
 function grid(items,round,open){var g=el("div",round?"grid round":"grid");items.forEach(function(x){g.append(entry("card",x.thumb,x.title,x.sub,function(){open(x)}))});$("main").append(g)}
 function songs(items,play,now){items.forEach(function(t,i){$("main").append(entry("line"+(i===now?" now":""),t.cover||t.thumb||thumb(t.id),t.title||t.id,t.artist||t.sub,function(){play(t,i)}))})}
-function open(x){turn++;load("list?v="+e(x.id),function(r){$("main").append(el("h2","",r.name||x.title));
+function open(x,back){turn++;load("list?v="+e(x.id),function(r){if(back){var b=el("button","","‹ "+back.name);b.onclick=back.go;$("main").append(b)}$("main").append(el("h2","",r.name||x.title));
  songs(r.items,function(t,i){cmd("playat?v="+e(x.id)+"&id="+e(t.id)+"&i="+i)})})}
+// an artist without albums or singles opens as a list of songs
+function artist(x){turn++;load("artist?v="+e(x.id),function(r){if(!r.sections.length)return open(x);
+ var name=r.name||x.title;function draw(){turn++;$("err").textContent="";$("main").replaceChildren(el("h1","",name));
+  r.sections.forEach(function(s){$("main").append(el("h2","",s.title));grid(s.items,false,function(y){open(y,{name:name,go:draw})})})}
+ draw()})}
 function queue(){$("main").replaceChildren();songs(st.queue,function(t,i){cmd("jump?i="+i)},st.index);if(!st.queue.length)$("main").append(el("p","","The queue is empty."))}
 function go(name){mark(name);if(name=="queue")return queue();
- load(name=="playlists"?"playlists":"library?k="+name,function(r){grid(r.items,name=="artists",open)})}
+ load(name=="playlists"?"playlists":"library?k="+name,function(r){name=="artists"?grid(r.items,true,artist):grid(r.items,false,function(x){open(x)})})}
 var drawn="";
 function show(s){st=s;var t=s.queue[s.index];
  $("pp").className=t&&!s.paused?"on":"";
  $("title").textContent=t?(t.title||t.id):"Nothing playing";
  $("artist").textContent=(t?t.artist:"")+(s.paused?" · paused":"")+(s.loading?" · loading…":"");
  $("cover").style.backgroundImage=t?'url("'+encodeURI(decodeURI(t.cover||thumb(t.id)))+'")':"";
- if(s.error)$("err").textContent=s.error;if(document.activeElement!=$("vol"))$("vol").value=s.volume;red();
+ if(s.error)$("err").textContent=why(s.error);if(document.activeElement!=$("vol"))$("vol").value=s.volume;red();
  var a=s.account,box=$("acc"),key=JSON.stringify(a);
  if(box.dataset.k!=key){var was=box.dataset.k;box.dataset.k=key;box.replaceChildren();var b=el("button","",a.signed_in?"Sign out":"Sign in to YouTube");
   b.onclick=function(){cmd(a.signed_in?"logout":"login")};box.append(b);
   if(!a.signed_in&&a.code)box.append(el("div","","Open "+a.url+" and type the code "+a.code));
-  if(!a.signed_in&&a.error)box.append(el("div","",a.error));
+  if(!a.signed_in&&a.error)box.append(el("div","",why(a.error)));
   if(was&&a.signed_in&&tab!="queue")go(tab)}
  var now=s.index+":"+s.queue.map(function(x){return x.id}).join();
  if(tab=="queue"&&now!=drawn)queue();drawn=now}

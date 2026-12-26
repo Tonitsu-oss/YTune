@@ -8,12 +8,15 @@ cpp = r"""
 #include <atomic>
 #include <cassert>
 #include <chrono>
+#include <algorithm>
+#include <cstdio>
 #include <ctime>
 #include <functional>
 #include <map>
 #include <mutex>
 #include <string>
 #include <thread>
+#include <unistd.h>
 #include <vector>
 struct Track { std::string id, title, artist; };
 static std::atomic<int> asked{0}, size_{3}, delay{0};
@@ -43,10 +46,18 @@ int main()
     assert(std::chrono::steady_clock::now() - t < std::chrono::milliseconds(150));
     rest(); assert(asked == 3 && get() == 5);
     size_ = 0; old(); assert(get() == 5); rest(); assert(get() == 5); // a failed renewal keeps the list
+    lists_file_ = "lists.txt";
+    { std::lock_guard<std::mutex> g(card_lock_); card_lists_["y"] = {"A\tB", {{"id1", "One\n", ""}, {"id2", "Two", "Singer"}}}; }
+    lists_save({"y", "unknown"});
+    card_lists_.clear();
+    lists_load();
+    assert(card_lists_.size() == 1 && card_lists_["y"].first == "A B" && card_when_["y"] == 0);
+    const auto &y = card_lists_["y"].second;
+    assert(y.size() == 2 && y[0].title == "One " && y[0].artist.empty() && y[1].id == "id2" && y[1].artist == "Singer");
     puts("list ok");
 }
 """
 with tempfile.TemporaryDirectory() as d:
     Path(d, "t.cpp").write_text(cpp, encoding="utf-8")
-    subprocess.check_call(["g++", "-std=c++17", "-pthread", d + "/t.cpp", "-o", d + "/t"])
-    subprocess.check_call([d + "/t"])
+    subprocess.check_call(["g++", "-std=c++20", "-pthread", d + "/t.cpp", "-o", d + "/t"])
+    subprocess.check_call([d + "/t"], cwd=d)

@@ -376,6 +376,51 @@ static void card_shuffle()
 static std::mutex card_lock_;
 static std::map<std::string, std::pair<std::string, std::vector<Track>>> card_lists_;
 static std::map<std::string, time_t> card_when_;
+static std::string lists_file_ = "/data/ytm/lists.txt"; // the lists of the last session, so a start does not wait for them
+
+static std::vector<std::string> fields(const std::string &line)
+{
+    std::vector<std::string> out(1);
+    for (char c : line) if (c == '\t') out.emplace_back(); else out.back() += c;
+    return out;
+}
+// One "=id, name" line for each list, then its songs. They count as old, so the first use renews them.
+static void lists_load()
+{
+    std::string text;
+    char piece[4096];
+    FILE *in = fopen(lists_file_.c_str(), "r");
+    if (!in) return;
+    for (size_t n; (n = fread(piece, 1, sizeof piece, in)) > 0;) text.append(piece, n);
+    fclose(in);
+    std::pair<std::string, std::vector<Track>> *list = nullptr;
+    std::lock_guard<std::mutex> g(card_lock_);
+    for (size_t at = 0, end; (end = text.find('\n', at)) != std::string::npos; at = end + 1) {
+        const std::vector<std::string> f = fields(text.substr(at, end - at));
+        if (f.size() == 3 && f[0] == "=") { card_when_[f[1]] = 0; list = &(card_lists_[f[1]] = {f[2], {}}); }
+        else if (f.size() == 3 && list) list->second.push_back({f[0], f[1], f[2]});
+    }
+    std::erase_if(card_lists_, [](const auto &l) { return l.second.second.empty(); });
+}
+static void lists_save(const std::vector<std::string> &ids)
+{
+    const auto clean = [](std::string s) { for (char &c : s) if ((unsigned char)c < 32) c = ' '; return s; };
+    std::string text;
+    {
+        std::lock_guard<std::mutex> g(card_lock_);
+        for (const std::string &id : ids) {
+            const auto hit = card_lists_.find(id);
+            if (hit == card_lists_.end()) continue;
+            text += "=\t" + id + "\t" + clean(hit->second.first) + "\n";
+            for (const Track &t : hit->second.second) text += t.id + "\t" + clean(t.title) + "\t" + clean(t.artist) + "\n";
+        }
+    }
+    const std::string part = lists_file_ + ".part"; // renamed when whole: the console can be turned off at any time
+    FILE *out = fopen(part.c_str(), "w");
+    if (!out) return;
+    const bool whole = fwrite(text.data(), 1, text.size(), out) == text.size();
+    if (fclose(out) || !whole || rename(part.c_str(), lists_file_.c_str())) unlink(part.c_str());
+}
 
 // Asks YouTube for the whole list and keeps it.
 static bool card_load(const std::string &value, std::string &name, std::vector<Track> &tracks, std::string &error)
@@ -481,18 +526,24 @@ static std::atomic<bool> prefetched_{false};
 static void card_prefetch()
 {
     std::string error;
-    for (const auto &list : playlists_cached(error)) {
-        std::string name;
-        std::vector<Track> tracks;
-        card_list(list.id, name, tracks, error);
-    }
+    std::vector<std::string> ids;
+    const auto renew = [&](const std::vector<AccountPlaylist> &lists) {
+        for (const auto &list : lists) {
+            std::string name;
+            std::vector<Track> tracks;
+            card_load(list.id, name, tracks, error);
+            ids.push_back(list.id);
+        }
+    };
+    if (access("/data/ytm/auth.json", F_OK) == 0) lists_load();
+    const std::vector<AccountPlaylist> playlists = playlists_cached(error);
+    // with lists from the last session the card is ready now, and they are renewed behind it; a new one loads when opened
+    if (std::any_of(playlists.begin(), playlists.end(), [](const auto &p) { return card_total(p.id) > 0; })) prefetched_ = true;
+    renew(playlists);
     yt::log::line("card playlists ready");
     prefetched_ = true;
-    for (const auto &album : albums_cached(error)) {
-        std::string name;
-        std::vector<Track> tracks;
-        card_list(album.id, name, tracks, error);
-    }
+    renew(albums_cached(error));
+    if (!ids.empty() && !account_token().empty()) lists_save(ids);
 }
 
 // ---- web --------------------------------------------------------------------------------
@@ -608,6 +659,19 @@ static void serve(int fd)
             if (n > 0 || i < from + 40) cover::want(tracks[i].id, t.title, t.artist); // as in status(): not thousands
         }
         reply(fd, 200, json, j + "]}");
+    } else if (path == "/api/artist") {
+        std::string name;
+        const std::vector<ArtistSection> sections = artist_releases(param(query, "v"), name);
+        std::string j = "{\"name\":" + quote(name) + ",\"sections\":[";
+        for (size_t s = 0; s < sections.size(); s++) {
+            j += (s ? ",{\"title\":" : "{\"title\":") + quote(sections[s].title) + ",\"items\":[";
+            for (size_t i = 0; i < sections[s].items.size(); i++) {
+                const LibraryItem &r = sections[s].items[i];
+                j += (i ? ",{\"id\":" : "{\"id\":") + quote(r.id) + ",\"title\":" + quote(r.title) + ",\"sub\":" + quote(r.subtitle) + ",\"thumb\":" + quote(r.thumb) + "}";
+            }
+            j += "]}";
+        }
+        reply(fd, 200, json, j + "]}");
     } else if (path == "/api/library") {
         std::string error;
         const std::vector<AccountPlaylist> items = param(query, "k") == "albums" ? albums_cached(error) : library_items("artists", error);
@@ -669,7 +733,14 @@ static void serve(int fd)
             std::lock_guard<std::mutex> g(lock_);
             volume_ = std::min(100, std::max(0, atoi(param(query, "v").c_str())));
         } else if (path == "/api/login") account_login();
-        else if (path == "/api/logout") account_logout();
+        else if (path == "/api/logout") {
+            account_logout();
+            unlink(lists_file_.c_str());
+            std::lock_guard<std::mutex> g(card_lock_); // the next account has other lists
+            card_lists_.clear();
+            card_playlists_.clear();
+            card_albums_.clear();
+        }
         else if (path == "/api/quit") {
             reply(fd, 200, json, "{}");
             close(fd);
@@ -764,8 +835,16 @@ int main()
     std::thread(card_prefetch).detach();
     // The card goes first: it restarts the menus once, and the sound is set up in the menus afterwards.
     std::thread([] { card_main(); msn_card_ready = 1; }).detach();
+    const auto begun = std::chrono::steady_clock::now();
     for (int i = 0; i < 900 && !msn_card_ready; i++) nap(100);
-    nap(5000);
+    // The card only needs the lists. A song chosen before the player starts, below, waits for it.
+    std::thread([begun] {
+        nap(2000);
+        for (int i = 0; i < 600 && !prefetched_; i++) nap(100);
+        yt::log::line("ready after %ld ms", (long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - begun).count());
+        notify("YTune: ready");
+    }).detach();
+    nap(5000); // the sound goes into the menus: let them settle
     std::thread(player).detach();
     std::thread(console_watcher).detach();
     std::thread([] {
@@ -776,7 +855,6 @@ int main()
         yt::log::line("home screen folders were off: asking HSM to start them");
         yt::http::get(hsm + "/set?on=1", {}, 20);
     }).detach();
-    std::thread([] { for (int i = 0; i < 600 && !prefetched_; i++) nap(100); notify("YTune: ready"); }).detach();
     if (access("/data/ytm/auth.json", F_OK) != 0) std::thread([] {
         nap(1500);
         if (!browser_open("http://127.0.0.1:" + std::to_string(PORT) + "/tv"))
