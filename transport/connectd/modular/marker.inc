@@ -54,23 +54,27 @@ static bool still_requested() {
     return read_file(worker_directory,"gate.bin",gate)&&gate.token==session.token&&gate.intent&&
         read_file(worker_directory,"command.bin",c)&&c.token==session.token&&c.sequence==status.sequence&&c.action==1;
 }
-// Firmware 13.20 libReactNative.Modules.Vsh.Media.sprx, offsets taken from the
-// console's own module. api.current is its GetCurrentSrcId export at 0x32d0.
+// The quick menu's own music entry, in the media module of the menus. See places.hpp.
 static int card_source=-1,card_previous_type=0;
-static std::uintptr_t media_module(std::uintptr_t offset){return reinterpret_cast<std::uintptr_t>(api.current)-0x32d0+offset;}
+static Places places;
+static volatile int& card_service(){return *reinterpret_cast<volatile int*>(places.type);}
+static void card_register(int id,const char* title,const void* info) {
+    reinterpret_cast<void(*)(int,int,const char*,const void*)>(places.show)(id,1,title,info);
+}
 static constexpr int card_type=1;
 static void card_show(int id) {
+    if(!places.ok())return;
     static const unsigned char info[16]{};
-    card_previous_type=*reinterpret_cast<volatile int*>(media_module(0x14018));
+    card_previous_type=card_service();
     note("CARD register source=%d previous_type=%d previous_source=%d",id,card_previous_type,api.current(card_type));
-    reinterpret_cast<void(*)(int,int,const char*,const void*)>(media_module(0x1050))(id,card_type,"YTune",info);
+    card_register(id,"YTune",info);
     card_source=id;
-    note("CARD registered type=%d source=%d",*reinterpret_cast<volatile int*>(media_module(0x14018)),api.current(card_type));
+    note("CARD registered type=%d source=%d",int(card_service()),api.current(card_type));
 }
 static void card_hide(int id) {
     if(card_source!=id)return;
-    reinterpret_cast<void(*)(int,int)>(media_module(0x3240))(id,card_type);
-    *reinterpret_cast<volatile int*>(media_module(0x14018))=card_previous_type;
+    reinterpret_cast<void(*)(int,int)>(places.hide)(id,card_type);
+    card_service()=card_previous_type;
     card_source=-1;
     note("CARD removed source=%d now=%d",id,api.current(card_type));
 }
@@ -79,7 +83,7 @@ static int card_shuffle=-1;
 struct CardField { unsigned offset,size; const char* name; };
 static const CardField card_fields[]={{0x1060,0x155,"title"},{0x130a,0x155,"artist"},{0x11b5,0x155,"album"},
     {0x145f,0x1000,"cover"},{0x60,0x1000,"uri"},{0x2471,0x80,"f2471"},{0x24f1,0x80,"f24f1"}};
-static char* card_entry(){return reinterpret_cast<char*>(media_module(0x291b0+(card_type-1)*0x27d0));}
+static char* card_entry(){return reinterpret_cast<char*>(places.table+(card_type-1)*entry_size);}
 static void card_dump() {
     for(const auto& f:card_fields) {
         char text[161]{};std::memcpy(text,card_entry()+f.offset,160);
@@ -124,17 +128,18 @@ static void card_meta() {
     static char picture[512];
     if(std::strcmp(seen,line[0])||std::strcmp(picture,line[2])){std::snprintf(picture,sizeof picture,"%s",line[2]);std::snprintf(seen,sizeof seen,"%s",line[0]);note("CARD song written '%s'",seen);
         static const unsigned char again[16]{};
-        reinterpret_cast<void(*)(int,int,const char*,const void*)>(media_module(0x1050))(card_source,card_type,line[1],again);
+        card_register(card_source,line[1],again);
         note("CARD announced again source=%d",card_source);}
 }
 static void card_poll() {
     if(card_source<0)return;
     card_meta();
     static int seen_type=-9,seen_source=-9;
-    const int type=*reinterpret_cast<volatile int*>(media_module(0x14018)),source=api.current(card_type);
+    const int type=card_service(),source=api.current(card_type);
     if(type!=seen_type||source!=seen_source){note("CARD now type=%d source=%d",type,source);seen_type=type;seen_source=source;}
+    if(!places.shuffle)return;
     int mode=0;
-    const int rc=reinterpret_cast<int(*)(int,int*)>(media_module(0x93a0))(0x200,&mode);
+    const int rc=reinterpret_cast<int(*)(int,int*)>(places.shuffle)(0x200,&mode);
     if(rc||mode==card_shuffle)return;
     char p[256];path(p,sizeof p,worker_directory,"shuffle.txt");FILE* f=std::fopen(p,"w");if(!f)return;
     std::fprintf(f,"%d\n",mode);std::fclose(f);
@@ -189,6 +194,12 @@ static void pause_owned() {
 static void ensure() {
     status.rc=0;status.detail=0;
     if(cleanup_poisoned){status.state=Failed;status.detail=22;return;}
+    if(session.plain) {
+        if(!still_requested())status.state=StoppedOk; // paused again meanwhile
+        else if(open_audio())status.state=Running;
+        else {const int rc=status.rc;(void)stop_owned();status.state=Failed;status.rc=rc;status.detail=7;}
+        return;
+    }
     if(selected()) {
         bool playing=false,paused=false;
         if(!api.playing(status.source,&playing)&&playing){status.state=Running;return;}

@@ -68,6 +68,20 @@ int main(){
     reset();status.state=Failed;status.detail=10;
     assert(!startup_failure(status)&&!status_for_command(status,2,false));
     reset();status.sequence=0;status.state=Lost;status.detail=10;assert(!startup_failure(status));
+    // Plain (firmware other than 13.20): sound only, the music service is never called.
+    Request plain;plain.token=1;plain.build=7;plain.shell_pid=5;plain.shell_epoch=1;
+    for(unsigned i=Open;i<=Init;++i)plain.functions[i]=0x10000;
+    assert(!valid(plain,5,7));plain.plain=1;assert(valid(plain,5,7));
+    plain.functions[Open]=0;assert(!valid(plain,5,7));plain.functions[Open]=0x10000;plain.plain=2;assert(!valid(plain,5,7));
+    reset();session.plain=1;prepare_feature=restore_feature=nullptr;restore_feature=[]{return true;};
+    api.add=nullptr;api.play=nullptr;api.stop=nullptr;api.remove=nullptr;api.current=nullptr;api.time=nullptr;api.playing=nullptr;
+    api.paused=nullptr;api.stopped=nullptr;api.error=nullptr;api.pause=nullptr;api.seek=nullptr;
+    ensure();assert(status.state==Running&&status.port==9&&status.source==-1&&opens==1);
+    observe(now_ms());assert(status.state==Running&&status.checked_ms);
+    pause_owned();assert(status.state==StoppedOk&&status.port==-1&&closes==1);
+    ensure();assert(status.state==Running&&opens==2);
+    assert(stop_owned()&&status.state==StoppedOk&&status.port==-1&&previous_clean(status,123));
+    wanted=false;ensure();assert(status.state==StoppedOk&&opens==2);
     reset();start_running();assert(adds==1&&plays==1&&opens==1&&restores==0);
     pause_owned();assert(status.state==Pausing&&status.port==-1&&held&&restores==0&&status.source==42);
     observe(now_ms());assert(status.state==ServicePaused);ensure();assert(adds==1&&plays==2&&restores==0);

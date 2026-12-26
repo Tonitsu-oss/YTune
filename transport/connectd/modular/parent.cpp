@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "protocol.hpp"
 #include "files.hpp"
+#include "places.hpp"
 #include "stable_shellui_injector.hpp"
 #include <ps5/kernel.h>
 #include <ps5/nid.h>
 #include <sys/sysctl.h>
+#include <sys/mman.h>
 #include <sys/user.h>
 #include <sys/stat.h>
 #include <sys/file.h>
@@ -137,11 +139,50 @@ extern "C" int pcm_transport_write(const std::int16_t* samples,std::size_t count
     return finish(0);
 }
 
+static std::uint64_t export_of(int pid,std::uint32_t handle,const char* name) {
+    auto value=kernel_dynlib_dlsym(pid,handle,name);
+    if(!value){char hash[12]{};if(nid_encode(name,hash))value=kernel_dynlib_resolve(pid,handle,hash);}
+    return address(value)?std::uint64_t(value):0;
+}
+static void find_places(const Request& q) {
+    Places p;p.token=q.token;
+    std::uint32_t media=0,framework=0;const char* missing="module";
+    std::uint64_t base=0;
+    if(!kernel_dynlib_handle(q.shell_pid,"libReactNative.Modules.Vsh.Media.sprx",&media)&&media)
+        base=std::uint64_t(kernel_dynlib_mapbase_addr(q.shell_pid,media));
+    constexpr std::size_t most=0x40000;
+    auto* code=address(base)?static_cast<unsigned char*>(std::malloc(most)):nullptr;
+    if(code) {
+        std::size_t n=0;
+        while(n<most) {
+            const int protection=kernel_get_vmem_protection(q.shell_pid,std::intptr_t(base+n),1);
+            if(protection<0||!(protection&PROT_EXEC)||kernel_proc_copyout(q.shell_pid,std::intptr_t(base+n),code+n,0x1000))break;
+            n+=0x1000;
+        }
+        const auto at=[&](const char* name){const auto v=export_of(q.shell_pid,media,name);return v>=base?std::size_t(v-base):n;};
+        missing=PlaceFinder(code,n).find({at("SetServiceType"),at("GetServiceType"),at("GetCurrentSrcId"),at("GetMediaPlaybackInfo")},p);
+        std::free(code);
+        note("PLACES code=%zx type=%llx table=%llx show=%llx hide=%llx",n,(unsigned long long)p.type,(unsigned long long)p.table,
+            (unsigned long long)p.show,(unsigned long long)p.hide);
+        for(auto* v:{&p.type,&p.table,&p.show,&p.hide})*v+=base;
+        if(!kernel_dynlib_handle(q.shell_pid,"libSceMediaFrameworkInterface.sprx",&framework)&&framework)
+            p.shuffle=export_of(q.shell_pid,framework,"sceMediaFwGetAllShuffle");
+    }
+    p.found=missing?0:1;
+    if(missing)note("PLACES not recognised: %s; no entry in the quick menu",missing);
+    (void)pcm_transport::write_file(directory,"places.bin",p);
+}
 static bool initialize(Request& q,ModeCoordinator& mode,usb_free::Server& server) {
     std::uint32_t sdk=0;std::size_t n=sizeof sdk;
-    if(sysctlbyname("kern.sdk_version",&sdk,&n,nullptr,0)||n!=sizeof sdk||(sdk&0xffff0000U)!=0x13200000U) {
-        note("REFUSED unverified firmware sdk=%08x",sdk);return false;
+    if(sysctlbyname("kern.sdk_version",&sdk,&n,nullptr,0)||n!=sizeof sdk) {
+        note("REFUSED unknown firmware sdk=%08x",sdk);return false;
     }
+#ifdef PCM_BLIND
+    mode.blind=true;
+#else
+    mode.blind=(sdk&0xffff0000U)!=0x13200000U;
+#endif
+    note("FIRMWARE sdk=%08x mode_%s",sdk,mode.blind?"set_only":"verified");
     int mib[]={CTL_KERN,KERN_PROC,KERN_PROC_PROC,0};n=0;
     if(sysctl(mib,4,nullptr,&n,nullptr,0)||!n||n>16*1024*1024)return false;
     auto* data=static_cast<unsigned char*>(std::malloc(n));if(!data)return false;
@@ -158,12 +199,18 @@ static bool initialize(Request& q,ModeCoordinator& mode,usb_free::Server& server
     const char* names[]={"sceMediaFwAddSrc","sceMediaFwPlay","sceMediaFwStop","sceMediaFwRemoveSrc","GetCurrentSrcId",
         "sceMediaFwGetCurrentTime","sceMediaFwIsPlaying","sceMediaFwIsPaused","sceMediaFwIsStopped","sceMediaFwGetMediaError","sceMediaFwPause","sceAudioOutOpen","sceAudioOutOutput","sceAudioOutClose","sceAudioOutSetVolume","sceAudioOutGetPortState","sceAudioOutGetLastOutputTime","sceAudioOutInit","sceMediaFwSetCurrentTime","sceMediaFwLoad"};
     for(unsigned i=0;i<FunctionCount;++i) {
+        if(!needed(q,i))continue;
         const char* lib=i>=Open&&i<=Init?"libSceAudioOut.sprx":i==Current?"libReactNative.Modules.Vsh.Media.sprx":"libSceMediaFrameworkInterface.sprx";
         std::uint32_t handle=0;if(kernel_dynlib_handle(q.shell_pid,lib,&handle)<0||!handle)return false;
         auto value=kernel_dynlib_dlsym(q.shell_pid,handle,names[i]);
         if(!value){char hash[12]{};if(nid_encode(names[i],hash))value=kernel_dynlib_resolve(q.shell_pid,handle,hash);}
-        if(!address(value)){note("REFUSED export=%s",names[i]);return false;}q.functions[i]=value;
+        if(!address(value)) {
+            if(!mode.blind||(i>=Open&&i<=Init)){note("REFUSED export=%s",names[i]);return false;}
+            note("PLAIN sound only: export=%s missing",names[i]);q.plain=1;continue;
+        }
+        q.functions[i]=value;
     }
+    if(!q.plain)find_places(q);
     Resident r;
     const bool existing=pcm_transport::read_file(directory,"resident.bin",r)&&r.signature==magic&&r.shell_pid==q.shell_pid&&r.shell_epoch==q.shell_epoch;
     if(existing&&!compatible_resident(r.protocol,r.build,q.build)){note("REFUSED resident build differs; use a separate generation");return false;}
@@ -197,11 +244,12 @@ static bool initialize(Request& q,ModeCoordinator& mode,usb_free::Server& server
     if(pcm_transport::read_file(directory,"resident.bin",old_resident)&&old_resident.shell_pid==q.shell_pid&&old_resident.shell_epoch==q.shell_epoch) {
         usb_free::FeaturePlan old_plan;usb_free::FeatureProgress old_progress;
         BootstrapStatus old_boot;Request old_request;std::uint64_t old_arm=0;
-        const bool bootstrap_only=pcm_transport::read_file(directory,"request.bin",old_request)&&
+        const bool requested=pcm_transport::read_file(directory,"request.bin",old_request);
+        const bool bootstrap_only=requested&&
             valid(old_request,q.shell_pid,q.build)&&old_request.shell_epoch==q.shell_epoch&&
             pcm_transport::read_file(directory,"bootstrap-status.bin",old_boot)&&bootstrap_clean(old_boot,old_request.token)&&
             (!pcm_transport::read_file(directory,"arm.bin",old_arm)||old_arm!=old_request.token);
-        if(!bootstrap_only&&(!pcm_transport::read_file(directory,"feature-plan.bin",old_plan)||!pcm_transport::read_file(directory,"feature-status.bin",old_progress)||
+        if(!bootstrap_only&&!(requested&&old_request.plain)&&(!pcm_transport::read_file(directory,"feature-plan.bin",old_plan)||!pcm_transport::read_file(directory,"feature-status.bin",old_progress)||
            !usb_free::valid(old_plan,old_plan.token)||!usb_free::feature_clean(old_plan,old_progress))) {
             note("REFUSED previous native AudioTag restoration unconfirmed");return false;
         }
@@ -210,7 +258,7 @@ static bool initialize(Request& q,ModeCoordinator& mode,usb_free::Server& server
             note("REFUSED this worker was retired; use another generation");return false;
         }
     }
-    const bool policy_ready=mode.start(q.shell_pid,q.token);
+    const bool policy_ready=q.plain||mode.start(q.shell_pid,q.token);
     const bool cold=!policy_ready&&mode.needs_bootstrap();
     if(!policy_ready&&!cold){note("REFUSED native AudioTag identity/plan");return false;}
     if(!server.start(q.token)){note("REFUSED ownership HTTP port busy errno=%d",errno);return false;}
@@ -297,7 +345,7 @@ static int run_service() {
             controlled=now;
             if(!pcm_transport::write_file(directory,"heartbeat.bin",Heartbeat{q.token,now})||
                !pcm_transport::write_file(directory,"gate.bin",Gate{q.token,audio_generation.load(),audio_allowed.load()?1:0,service_wanted.load()?1:0}))return Failed;
-            if(!mode.tick(now))shutdown_requested=true;
+            if(!q.plain&&!mode.tick(now))shutdown_requested=true;
             if(shutdown_requested.load()&&!stopping) {
                 stopping=true;stop_at=now;audio_allowed=false;service_wanted=false;
                 if(!pcm_transport::write_file(directory,"stop.bin",q.token))return Failed;
@@ -308,7 +356,7 @@ static int run_service() {
                 command.token=q.token;
                 if(command.sequence!=sent) {
                     Status old;
-                    if(command.action==1&&mode.clean()&&pcm_transport::read_file(directory,"status.bin",old)&&
+                    if(command.action==1&&!q.plain&&mode.clean()&&pcm_transport::read_file(directory,"status.bin",old)&&
                        old.token==q.token&&old.source<0&&old.port<0&&old.state!=Starting&&old.state!=Running&&old.state!=Pausing) {
                         if(!mode.start(q.shell_pid,q.token)){shutdown_requested=true;continue;}
                     }
@@ -338,7 +386,7 @@ static int run_service() {
                 observed=audio_failed.load()&&(s.state==Starting||s.state==Running)?Lost:s.state;
                 last=now;
                 if(previous!=s.state){note("STATE seq=%llu state=%d source=%d rc=%08x detail=%d port=%d frames=%llu underruns=%llu output=%x",(unsigned long long)s.sequence,s.state,s.source,s.rc,s.detail,s.port,(unsigned long long)s.audio_frames,(unsigned long long)s.underruns,s.output);previous=s.state;}
-                if(stopping&&s.state==StoppedOk&&s.source<0&&s.port<0&&mode.clean()) {
+                if(stopping&&s.state==StoppedOk&&s.source<0&&s.port<0&&(q.plain||mode.clean())) {
                     shutdown_clean=true;note("SHUTDOWN CONFIRMED source_removed=1 PCM_closed=1 exact_policy_restored=1");
                     return receiver_exiting.load()?StoppedOk:Lost;
                 }

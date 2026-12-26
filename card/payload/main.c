@@ -127,6 +127,36 @@ static intptr_t find_sig(const uint8_t *b, size_t n, const uint16_t *s, size_t l
     return hit;
 }
 
+/* The table entry that holds evaluateJavaScript, in a copy of the module: code first (tn bytes), then its data. */
+static uintptr_t pick_slot(const uint8_t *m, size_t tn, size_t n, uintptr_t base) {
+    intptr_t ev = find_sig(m, tn, SIG_EVAL, COUNT(SIG_EVAL));
+    intptr_t pr = find_sig(m, tn, SIG_PREP, COUNT(SIG_PREP));
+    intptr_t ep = find_sig(m, tn, SIG_EPREP, COUNT(SIG_EPREP));
+    uintptr_t slot = 0;
+    int hits = 0;
+    if (ev >= 0 && pr >= 0 && ep >= 0) {
+        uint64_t pair[2] = {base + (uintptr_t)pr, base + (uintptr_t)ep};
+        for (size_t i = tn + 8; i + 16 <= n; i += 8)
+            if (!memcmp(m + i, pair, 16)) { slot = base + i - 8; hits++; }
+    }
+    if (ev >= 0) {
+        uintptr_t alone = 0;
+        int n_alone = 0;
+        /* Firmware 10.01 has other code in the two neighbours. The entry itself is enough when only one table has it,
+         * followed by two more functions. shortcut: not found once hooked, so loading twice needs a console restart. */
+        for (size_t i = tn; i + 24 <= n; i += 8) {
+            uint64_t f[3];
+            memcpy(f, m + i, sizeof(f));
+            if (f[0] == base + (uintptr_t)ev && f[1] - base < tn && f[2] - base < tn) { alone = base + i; n_alone++; }
+        }
+        say("evaluateJavaScript by itself: %d%s", n_alone, hits == 1 && n_alone == 1 ? alone == slot ? ", same place" : ", OTHER place" : "");
+        if (pr < 0 || ep < 0) { slot = alone; hits = n_alone; }
+    }
+    if (hits == 1) return slot;
+    say("evaluateJavaScript not found (%ld %ld %ld)", (long)ev, (long)pr, (long)ep);
+    return 0;
+}
+
 static uintptr_t find_slot(pid_t pid, uintptr_t base) {
     uintptr_t end = base, text_end = 0;
     for (; end - base < 0x800000u; end += 0x1000u) {
@@ -140,18 +170,7 @@ static uintptr_t find_slot(pid_t pid, uintptr_t base) {
     if (!m) return 0;
     for (size_t o = 0; o < n; o += 0x40000u)
         if (rd(pid, base + o, m + o, n - o < 0x40000u ? n - o : 0x40000u)) { say("cannot read libhermes"); free(m); return 0; }
-    intptr_t ev = find_sig(m, tn, SIG_EVAL, COUNT(SIG_EVAL));
-    intptr_t pr = find_sig(m, tn, SIG_PREP, COUNT(SIG_PREP));
-    intptr_t ep = find_sig(m, tn, SIG_EPREP, COUNT(SIG_EPREP));
-    uintptr_t slot = 0;
-    if (ev >= 0 && pr >= 0 && ep >= 0) {
-        uint64_t pair[2] = {base + (uintptr_t)pr, base + (uintptr_t)ep};
-        int hits = 0;
-        for (size_t i = tn + 8; i + 16 <= n; i += 8)
-            if (!memcmp(m + i, pair, 16)) { slot = base + i - 8; hits++; }
-        if (hits != 1) slot = 0;
-    }
-    if (!slot) say("evaluateJavaScript not found (%ld %ld %ld)", (long)ev, (long)pr, (long)ep);
+    uintptr_t slot = pick_slot(m, tn, n, base);
     free(m);
     return slot;
 }

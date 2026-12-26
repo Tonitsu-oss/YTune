@@ -5,6 +5,7 @@
 #include "ownership/feature.hpp"
 #include <optional>
 #include "files.hpp"
+#include "places.hpp"
 #include "bootstrap.hpp"
 #include <unistd.h>
 #include <cstdarg>
@@ -36,6 +37,7 @@ static bool close_audio() {
     status.port=-1;return true;
 }
 static bool wanted=false;
+static bool open_audio();
 #include "marker.inc"
 static SocketReader channel;
 static Receiver& receiver=channel.receiver;
@@ -56,7 +58,9 @@ static bool open_audio() {
 // or resumed can briefly be unselected or Stopped before it plays: that is not
 // a loss until the start deadline (v3 reported Lost 7 ms after Start).
 static void observe(std::uint64_t now) {
-    status.checked_ms=now;card_poll();bool playing=false,paused=false,stopped=false;int error=0,detail=0;
+    status.checked_ms=now;
+    if(session.plain)return; // no source of ours in the music service to look after
+    card_poll();bool playing=false,paused=false,stopped=false;int error=0,detail=0;
     const bool settling=status.state==Starting&&now<=started_at+15000;
     if(!selected()) {
         if(settling)return;
@@ -248,10 +252,11 @@ extern "C" __attribute__((noreturn,visibility("default"))) void* elf_main(void*)
                 active_parent=true;startup_failed=false;allowed=wanted=false;
                 if(!pcm_transport::read_file(worker_directory,"inactive-sources.bin",inactive_sources)||!valid(inactive_sources,q.token)||
                    !pcm_transport::read_file(worker_directory,"prior.bin",prior_sources)||!usb_free::valid(prior_sources,q.token)||
-                   !pcm_transport::read_file(worker_directory,"feature-plan.bin",feature_plan)||!usb_free::valid(feature_plan,q.token)) {
+                   (!q.plain&&(!pcm_transport::read_file(worker_directory,"feature-plan.bin",feature_plan)||!usb_free::valid(feature_plan,q.token)))) {
                     status.state=Failed;status.detail=24;startup_failed=true;continue;
                 }
                 if(channel.listener<0&&!listen_pcm()){status.state=Failed;status.rc=channel.last_error;status.detail=10;startup_failed=true;continue;}
+                if(!pcm_transport::read_file(worker_directory,"places.bin",places)||places.token!=q.token)places=Places{};
                 generation=0;allowed=wanted=false;active_parent=true;due=0;
             }
             if(session.token&&active_parent) {
@@ -267,7 +272,7 @@ extern "C" __attribute__((noreturn,visibility("default"))) void* elf_main(void*)
                         ack.protocol=usb_free::version;ack.source=status.source;
                         usb_free::FeatureProgress progress;
                         ack.cleanup_recorded=!cleanup_poisoned&&status.source<0&&status.port<0&&
-                            pcm_transport::read_file(worker_directory,"feature-status.bin",progress)&&usb_free::feature_clean(feature_plan,progress);
+                            (session.plain||(pcm_transport::read_file(worker_directory,"feature-status.bin",progress)&&usb_free::feature_clean(feature_plan,progress)));
                         (void)pcm_transport::write_file(worker_directory,"retired.bin",ack);
                         status.at_ms=now_ms();(void)pcm_transport::write_file(worker_directory,"status.bin",status);
                         for(;;)usleep(1000000);

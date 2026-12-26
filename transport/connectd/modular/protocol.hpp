@@ -19,7 +19,7 @@ struct Request {
     std::uint32_t protocol=version,size=sizeof(Request);
     std::uint64_t build=0,token=0;
     std::int32_t shell_pid=0;
-    std::uint32_t reserved=0;
+    std::uint32_t plain=0;
     std::uint64_t shell_epoch=0,functions[FunctionCount]{};
 };
 // Worker publishes the actual kernel-assigned loopback PCM port for this session.
@@ -100,10 +100,13 @@ struct LegacyRequest {
 };
 static_assert(sizeof(Request)==208&&sizeof(LegacyRequest)==192&&sizeof(Resident)==32&&sizeof(Status)==96&&sizeof(Failure)==48);
 inline bool address(std::uint64_t p){return p>=0x10000&&p<0x800000000000ULL;}
+// Plain: only the AudioOut calls, which every firmware exports by name. The console's own music service
+// stays untouched, because its positions are only known for 13.20.
+inline bool needed(const Request& r,unsigned function){return !r.plain||(function>=Open&&function<=Init);}
 inline bool valid(const Request& r,int pid,std::uint64_t build) {
     if(r.signature!=magic||r.protocol!=version||r.size!=sizeof r||!r.token||
-       r.shell_pid!=pid||!r.shell_epoch||r.build!=build)return false;
-    for(auto p:r.functions)if(!address(p))return false;
+       r.shell_pid!=pid||!r.shell_epoch||r.build!=build||r.plain>1)return false;
+    for(unsigned i=0;i<FunctionCount;++i)if(needed(r,i)&&!address(r.functions[i]))return false;
     return true;
 }
 }

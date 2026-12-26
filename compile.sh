@@ -12,6 +12,8 @@ mkdir -p "$DIST"
 python3 "$D/tests/noapptest.py"
 python3 "$D/tests/brandtest.py"
 python3 "$D/tests/listtest.py"
+python3 "$D/tests/slottest.py"
+python3 "$D/tests/placetest.py"
 node "$D/tests/cardtest.js" >/tmp/cardtest.log & cardtest=$!
 g++ -std=c++17 -I"$D/app" "$D/tests/tidy_test.cpp" -o /tmp/tidytest && /tmp/tidytest >/tmp/tidytest.log || { cat /tmp/tidytest.log; exit 1; }
 Y=$YTRADIO/vendor/yt

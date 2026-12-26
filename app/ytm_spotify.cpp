@@ -100,8 +100,8 @@ static void notify_song(const std::string &title, const std::string &artist, con
 static void audio_start()
 {
     const int now = usb_transport_state();
+    pcm_transport_intent(1); // first: a request without it is refused
     if (now != 1 && now != 2) usb_transport_request(1);
-    pcm_transport_intent(1);
     pcm_transport_gate(1);
     audio_on_ = true;
 }
