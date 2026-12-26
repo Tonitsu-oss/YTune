@@ -66,8 +66,9 @@ the payload loader you already use.
 
 1. Save and close your game, then restart the console. Never load YTune over a copy that is already running.
 2. Load kstuff.
-3. Load `ytune-card.elf` **once**. The PS5 menus restart, so the screen can go away for a moment. This is normal.
-4. Wait for the **YTune: ready** notice before you open the Music card.
+3. Load nanoDNS (or a similar DNS payload).
+4. Load `ytune-card.elf` **once**. The PS5 menus restart, so the screen can go away for a moment. This is normal.
+5. Wait for the **YTune: ready** notice before you open the Music card.
 
 ### 3. Sign in (first time only)
 
@@ -89,7 +90,7 @@ music keeps playing. The page at `http://<PS5-IP>:5757` can also search, or play
 
 ### After each restart
 
-YTune does not start by itself. Load kstuff and `ytune-card.elf` again, and wait for **YTune: ready**.
+YTune does not start by itself. Load kstuff, nanoDNS (or a similar DNS payload) and `ytune-card.elf` again, and wait for **YTune: ready**.
 
 To stop the music program, press **Turn off** on the page. To remove YTune from the menus completely, restart the console.
 
