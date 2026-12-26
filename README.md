@@ -9,7 +9,6 @@
 # YTune
 
 YouTube Music on a jailbreaked PS5, inside the console's own Music card, playing in the background over games.
-
 YTune answers the Music card's requests with your YouTube Music playlists, and plays the songs through the console's
 music service. No phone, PC or USB drive has to stay connected, and no Spotify app or account is needed.
 
