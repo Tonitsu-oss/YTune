@@ -8,6 +8,8 @@ for test in feature process-records migration legacy bootstrap; do
 done
 c++ -std=c++20 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined "$src/ring-tests.cpp" -o "$src/build/ring-tests"
 "$src/build/ring-tests"
+c++ -std=c++20 -O2 -Wall -Wextra -Werror -pthread "$src/audio-thread-tests.cpp" -o "$src/build/audio-thread-tests"
+"$src/build/audio-thread-tests"
 c++ -std=c++20 -O2 -Wall -Wextra -Werror "$src/marker-tests.cpp" -o "$src/build/marker-tests"
 "$src/build/marker-tests"
 c++ -std=c++20 -O2 -Wall -Wextra -Werror -pthread -fsanitize=address,undefined "$src/socket-tests.cpp" -o "$src/build/socket-tests"

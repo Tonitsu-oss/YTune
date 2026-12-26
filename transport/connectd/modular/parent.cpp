@@ -343,6 +343,8 @@ static int run_service() {
         const auto now=now_ms();server->tick(now);
         if(now-controlled>=100) {
             controlled=now;
+            // Before the gate: a Play sets the intent first, so a command seen here always goes out with its own intent.
+            pthread_mutex_lock(&mutex);auto command=wanted;pthread_mutex_unlock(&mutex);
             if(!pcm_transport::write_file(directory,"heartbeat.bin",Heartbeat{q.token,now})||
                !pcm_transport::write_file(directory,"gate.bin",Gate{q.token,audio_generation.load(),audio_allowed.load()?1:0,service_wanted.load()?1:0}))return Failed;
             if(!q.plain&&!mode.tick(now))shutdown_requested=true;
@@ -352,7 +354,6 @@ static int run_service() {
                 note("SHUTDOWN waiting for owned source, PCM port and exact policy cleanup");
             }
             if(!stopping) {
-                pthread_mutex_lock(&mutex);auto command=wanted;pthread_mutex_unlock(&mutex);
                 command.token=q.token;
                 if(command.sequence!=sent) {
                     Status old;

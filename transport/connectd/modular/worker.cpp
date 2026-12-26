@@ -15,6 +15,8 @@
 #include <arpa/inet.h>
 #include <fcntl.h>
 #include <cerrno>
+#include <atomic>
+#include <pthread.h>
 using namespace pcm_transport;
 static void note(const char* format,...) {
     char p[256];path(p,sizeof p,worker_directory,"worker.log");FILE* f=std::fopen(p,"a");if(!f)return;
@@ -30,9 +32,19 @@ static bool fresh() {
     Heartbeat h;const auto now=now_ms();
     return pcm_transport::read_file(worker_directory,"heartbeat.bin",h)&&h.token==session.token&&h.at_ms<=now+1000&&now<=h.at_ms+3000;
 }
+// The sound has its own thread, which never touches a file: on some consoles the control files take over
+// 100 ms per round, and a grain lasts 21. The lock covers the port, the PCM connection, the gate and the timing.
+// Never hold it across file I/O.
+static pthread_mutex_t audio_lock=PTHREAD_MUTEX_INITIALIZER;
+struct AudioLock {
+    AudioLock(){pthread_mutex_lock(&audio_lock);}
+    ~AudioLock(){pthread_mutex_unlock(&audio_lock);}
+};
+static std::atomic<bool> feeding{false};
 static bool close_audio() {
     if(status.port<0)return true;
-    const int rc=api.close(status.port);note("AUDIO close port=%d rc=%08x",status.port,rc);
+    int rc;{AudioLock lock;feeding=false;rc=api.close(status.port);}
+    note("AUDIO close port=%d rc=%08x",status.port,rc);
     if(rc){status.rc=rc;status.detail=7;return false;}
     status.port=-1;return true;
 }
@@ -41,7 +53,7 @@ static bool open_audio();
 #include "marker.inc"
 static SocketReader channel;
 static Receiver& receiver=channel.receiver;
-static void disconnect_client(){channel.disconnect();}
+static void disconnect_client(){AudioLock lock;channel.disconnect();}
 static bool open_audio() {
     if(status.port>=0)return true;
     int port=api.open(0xff,0,0,pcm_grain,pcm_rate,1);
@@ -173,14 +185,45 @@ static bool listen_pcm() {
     }
     return true;
 }
-static bool receive_pcm() {
-    const auto connections=channel.connections,refused=channel.refused_clients;
-    bool ok=channel.receive(session.token,generation,now_ms(),allowed);
-    if(channel.connections!=connections||channel.refused_clients!=refused) {
-        char detail[320];channel.client_trace.describe(detail,sizeof detail);
-        note("PCM accept token=%llx %s",(unsigned long long)session.token,detail);
+static std::atomic<int> output_error{0};
+static std::atomic<unsigned> resets{0};
+static void* audio_main(void*) {
+    std::uint64_t due=0,pace_start=0,paced_frames=0;
+    alignas(64) static std::int16_t pcm[pcm_grain*2];
+    for(;;) {
+        std::uint64_t wait=5000;
+        {
+            AudioLock lock;
+            if(!feeding||status.port<0){due=0;timing.last_end=0;}
+            else {
+                if(!channel.receive(session.token,generation,now_ms(),allowed)){channel.disconnect();++resets;}
+                if(!allowed)receiver.flush();
+                // Underruns now count dry-outs of a started stream, not silent grains.
+                auto& playout=receiver.playout;const auto dry=playout.dryouts;
+                status.audio_frames+=playout.next(receiver.ring,pcm);
+                if(playout.dryouts!=dry&&allowed)++status.underruns;
+                const auto start=micros();
+                if(timing.last_end) {
+                    timing.work_max=std::max(timing.work_max,start-timing.last_end-std::min(timing.slept,start-timing.last_end));
+                    const auto period=start-timing.last_start;timing.period_max=std::max(timing.period_max,period);
+                    if(period>grain_us*3/2)++timing.late;
+                }
+                const int rc=api.output(status.port,pcm);
+                const auto us=micros();
+                timing.call_max=std::max(timing.call_max,us-start);timing.call_total+=us-start;++timing.grains;
+                timing.last_start=start;timing.last_end=us;
+                if(rc<0){output_error=rc;feeding=false;}
+                // Deadline pacing even when Output returns immediately, kept one grain
+                // ahead so a non-blocking Output is never fed just in time.
+                if(!due||us>due+grain_us){pace_start=us;paced_frames=0;}
+                paced_frames+=pcm_grain;due=pace_start+(paced_frames-pcm_grain)*1000000/pcm_rate;
+                // Always sleep a little, so the control thread can take the lock.
+                wait=due>us+500?std::min<std::uint64_t>(due-us,10000):500;
+                timing.slept=wait;
+            }
+        }
+        usleep(unsigned(wait));
     }
-    return ok;
 }
 [[noreturn]] static void fail_startup(const Request& q,FailureStep step,int error,int rc) {
     Failure f;f.build=PCM_TRANSPORT_BUILD;f.token=q.token;f.shell_epoch=q.shell_epoch;f.shell_pid=getpid();
@@ -195,10 +238,13 @@ extern "C" __attribute__((noreturn,visibility("default"))) void* elf_main(void*)
     }
     Resident r;r.build=PCM_TRANSPORT_BUILD;r.shell_pid=getpid();r.shell_epoch=initial.shell_epoch;
     if(!pcm_transport::write_file(worker_directory,"resident.bin",r))fail_startup(initial,ResidentFailed,errno,-1);
+    pthread_t audio;
+    if(const int rc=pthread_create(&audio,nullptr,audio_main,nullptr))fail_startup(initial,ResidentFailed,rc,-1);
+    pthread_detach(audio);
     prepare_feature=begin_feature;restore_feature=end_feature;
     note("READY build=%016llx MAIN_PCM native_HTTP_marker USB_free exact_mode_restore PCM_listener_deferred_until_arm",(unsigned long long)r.build);
-    std::uint64_t checked=0,published=0,reported=0,due=0,pace_start=0,paced_frames=0;bool active_parent=false,startup_failed=false;
-    alignas(64) std::int16_t pcm[pcm_grain*2]{};
+    std::uint64_t checked=0,published=0,reported=0,connections=0,refused=0;bool active_parent=false,startup_failed=false;
+    unsigned resets_seen=0;
     std::optional<Bootstrap> bootstrap;
     std::uint64_t boot_published=0;
     for(;;) {
@@ -257,14 +303,14 @@ extern "C" __attribute__((noreturn,visibility("default"))) void* elf_main(void*)
                 }
                 if(channel.listener<0&&!listen_pcm()){status.state=Failed;status.rc=channel.last_error;status.detail=10;startup_failed=true;continue;}
                 if(!pcm_transport::read_file(worker_directory,"places.bin",places)||places.token!=q.token)places=Places{};
-                generation=0;allowed=wanted=false;active_parent=true;due=0;
+                generation=0;allowed=wanted=false;active_parent=true;
             }
             if(session.token&&active_parent) {
                 std::uint64_t force_stop=0;
                 const bool retired=usb_free::retire_requested(worker_directory,session.token);
                 const bool forced=pcm_transport::read_file(worker_directory,"stop.bin",force_stop)&&force_stop==session.token;
                 if(!fresh()||retired||forced) {
-                    channel.shutdown();
+                    {AudioLock lock;feeding=false;channel.shutdown();}
                     (void)stop_owned();active_parent=false;allowed=false;
                     note("SESSION STOP parent_fresh=%u retired=%u requested=%u state=%d source=%d port=%d",unsigned(fresh()),unsigned(retired),unsigned(forced),status.state,status.source,status.port);
                     if(retired) {
@@ -278,13 +324,16 @@ extern "C" __attribute__((noreturn,visibility("default"))) void* elf_main(void*)
                         for(;;)usleep(1000000);
                     }
                 } else {
+                    // The parent writes the gate before the command: read them the other way round, or a new
+                    // Play is judged by the old intent and paused again at once.
+                    CommandRequest c;
+                    const bool commanded=!startup_failed&&pcm_transport::read_file(worker_directory,"command.bin",c);
                     Gate g;
                     if(pcm_transport::read_file(worker_directory,"gate.bin",g)&&g.token==session.token) {
-                        if(g.generation!=generation||bool(g.playing)!=allowed){generation=g.generation;allowed=g.playing;receiver.flush();}
+                        if(g.generation!=generation||bool(g.playing)!=allowed){AudioLock lock;generation=g.generation;allowed=g.playing;receiver.flush();}
                         wanted=g.intent!=0;
                     }
-                    CommandRequest c;
-                    if(!startup_failed&&pcm_transport::read_file(worker_directory,"command.bin",c)&&c.token==session.token&&c.sequence>status.sequence) {
+                    if(commanded&&c.token==session.token&&c.sequence>status.sequence) {
                         status.sequence=c.sequence;note("REQUEST seq=%llu action=%d",(unsigned long long)c.sequence,c.action);
                         if(c.action==1)ensure();else if(c.action==2){disconnect_client();(void)stop_owned();}
                         status.checked_ms=0;
@@ -298,47 +347,39 @@ extern "C" __attribute__((noreturn,visibility("default"))) void* elf_main(void*)
         }
         const unsigned interval=status.state==Starting||status.state==Pausing?100:500;
         if(active_parent&&observing()&&now-status.checked_ms>=interval)observe(now);
-        if(status.state==Running&&status.port>=0&&active_parent) {
-            if(!receive_pcm()){disconnect_client();note("PCM connection reset errno=%d bytes=%llu calls=%llu empty=%llu; queued audio cleared",channel.last_error,(unsigned long long)channel.received_bytes,(unsigned long long)channel.receives,(unsigned long long)channel.empty_reads);}
-            if(!allowed)receiver.flush();
-            // Underruns now count dry-outs of a started stream, not silent grains.
-            auto& playout=receiver.playout;const auto dry=playout.dryouts;
-            unsigned frames=playout.next(receiver.ring,pcm);status.audio_frames+=frames;
-            if(playout.dryouts!=dry&&allowed)++status.underruns;
-            const auto start=micros();
-            if(timing.last_end) {
-                timing.work_max=std::max(timing.work_max,start-timing.last_end-std::min(timing.slept,start-timing.last_end));
-                const auto period=start-timing.last_start;timing.period_max=std::max(timing.period_max,period);
-                if(period>grain_us*3/2)++timing.late;
+        if(const int rc=output_error.exchange(0)){(void)stop_owned();status.state=Failed;status.rc=rc;}
+        feeding=status.state==Running&&status.port>=0&&active_parent;
+        char line[384];bool accepted=false;
+        {
+            AudioLock lock;
+            if(channel.connections!=connections||channel.refused_clients!=refused) {
+                connections=channel.connections;refused=channel.refused_clients;accepted=true;
+                channel.client_trace.describe(line,sizeof line);
             }
-            status.rc=api.output(status.port,pcm);
-            const auto us=micros();
-            timing.call_max=std::max(timing.call_max,us-start);timing.call_total+=us-start;++timing.grains;
-            timing.last_start=start;timing.last_end=us;timing.slept=0;
-            if(status.rc<0){int rc=status.rc;(void)stop_owned();status.state=Failed;status.rc=rc;}
-            // Deadline pacing even when Output returns immediately, kept one grain
-            // ahead so a non-blocking Output is never fed just in time.
-            if(!due||us>due+grain_us){pace_start=us;paced_frames=0;}
-            paced_frames+=pcm_grain;due=pace_start+(paced_frames-pcm_grain)*1000000/pcm_rate;
-            if(due>us){const auto s=std::min<std::uint64_t>(due-us,10000);usleep(unsigned(s));timing.slept+=s;}
-        } else {due=0;timing.last_end=0;usleep(5000);}
+        }
+        if(accepted)note("PCM accept token=%llx %s",(unsigned long long)session.token,line);
+        if(const unsigned n=resets;n!=resets_seen){resets_seen=n;note("PCM connection reset errno=%d count=%u; queued audio cleared",channel.last_error,n);}
         if(active_parent&&now-reported>=5000) {
-            reported=now;note("PCM health state=%d intent=%u gate=%u gen=%llu bytes=%llu frames=%llu queued=%u underruns=%llu receives=%llu empty=%llu accepted=%llu discarded=%llu",
-                status.state,unsigned(wanted),unsigned(allowed),(unsigned long long)generation,(unsigned long long)channel.received_bytes,
-                (unsigned long long)status.audio_frames,receiver.ring.size,(unsigned long long)status.underruns,
-                (unsigned long long)channel.receives,(unsigned long long)channel.empty_reads,
-                (unsigned long long)receiver.accepted_frames,(unsigned long long)receiver.discarded_frames);
-            if(timing.grains)note("PCM timing grains=%llu late=%llu period_max=%lluus call_max=%lluus call_avg=%lluus work_max=%lluus grain=%lluus",
-                (unsigned long long)timing.grains,(unsigned long long)timing.late,(unsigned long long)timing.period_max,
-                (unsigned long long)timing.call_max,(unsigned long long)(timing.call_total/timing.grains),
-                (unsigned long long)timing.work_max,(unsigned long long)grain_us);
-            timing.window();
+            reported=now;Timing t;
+            {
+                AudioLock lock;t=timing;timing.window();
+                std::snprintf(line,sizeof line,"bytes=%llu frames=%llu queued=%u underruns=%llu receives=%llu empty=%llu accepted=%llu discarded=%llu",
+                    (unsigned long long)channel.received_bytes,(unsigned long long)status.audio_frames,receiver.ring.size,
+                    (unsigned long long)status.underruns,(unsigned long long)channel.receives,(unsigned long long)channel.empty_reads,
+                    (unsigned long long)receiver.accepted_frames,(unsigned long long)receiver.discarded_frames);
+            }
+            note("PCM health state=%d intent=%u gate=%u gen=%llu %s",status.state,unsigned(wanted),unsigned(allowed),(unsigned long long)generation,line);
+            if(t.grains)note("PCM timing grains=%llu late=%llu period_max=%lluus call_max=%lluus call_avg=%lluus work_max=%lluus grain=%lluus control_round=%llums",
+                (unsigned long long)t.grains,(unsigned long long)t.late,(unsigned long long)t.period_max,
+                (unsigned long long)t.call_max,(unsigned long long)(t.call_total/t.grains),
+                (unsigned long long)t.work_max,(unsigned long long)grain_us,(unsigned long long)(now_ms()-now));
         }
         if(session.token&&now-published>=500) {
             published=now;status.at_ms=now;status.generation=generation;status.queued_frames=receiver.ring.size;
             if(status.port>=0){unsigned char state[32]{};if(!api.port_state(status.port,state))std::memcpy(&status.output,state,2);}
             (void)pcm_transport::write_file(worker_directory,"status.bin",status);
         }
+        usleep(5000);
     }
 }
 

@@ -15,6 +15,7 @@ python3 "$D/tests/listtest.py"
 python3 "$D/tests/slottest.py"
 python3 "$D/tests/placetest.py"
 node "$D/tests/cardtest.js" >/tmp/cardtest.log & cardtest=$!
+bash "$D/transport/connectd/modular/test.sh" >/tmp/transporttest.log 2>&1 & transporttest=$!
 g++ -std=c++17 -I"$D/app" "$D/tests/tidy_test.cpp" -o /tmp/tidytest && /tmp/tidytest >/tmp/tidytest.log || { cat /tmp/tidytest.log; exit 1; }
 Y=$YTRADIO/vendor/yt
 gcc -c "$Y/third_party/yyjson/yyjson.c" -o /tmp/yyjson_test.o
@@ -51,6 +52,7 @@ done
 source "$integration/build-transport.sh"
 for j in "${jobs_[@]}"; do wait "$j"; done
 wait "$cardtest" || { cat /tmp/cardtest.log; exit 1; }
+wait "$transporttest" || { cat /tmp/transporttest.log; exit 1; }
 "$cxx" -o "$out/ytmusic.elf" "${objects[@]}" "$B/card/card.o" -L"$ff/lib" -L"$ports/lib" \
   -Wl,--start-group -lavformat -lavcodec -lswresample -lavutil -lcurl -lpsl -lssl -lcrypto -lzstd -lz -liconv -Wl,--end-group \
   -lSceNet -lSceNotification -lSceSystemService -lSceUserService -lkernel_sys -lSceLibcInternal \
