@@ -25,23 +25,86 @@ music service. No phone, PC or USB drive has to stay connected, and no Spotify a
 - Play, pause, skip, seek, volume, shuffle and repeat from the console's own controls
 - Song title, artist and square cover art in the PS menu
 - A web page to control it from a phone or PC on the same network: `http://<PS5-IP>:5757`
-- Sign in by QR code, on the console
+- Sign in from your phone: scan the QR code on the console and type a short code at Google
 
 <img src="assets/line.svg" alt="" width="100%">
 
-## Use
+## Setup
 
-You need a PS5 that can load ELF payloads. Get `ytune-card.elf` and `ytune-app.elf` from the
-[releases](https://github.com/toniesjgf-oss/ytune/releases), or add this source in [Payload Manager](https://github.com/itsPLK/ps5-payload-manager)
-to install them from there:
+### What you need
 
-```
-https://raw.githubusercontent.com/toniesjgf-oss/ytune/main/payloads.json
-```
+- A jailbroken PS5 on firmware 13.20 (the only one tested) that can load ELF payloads
+- Your kernel payload (kstuff)
+- An internet connection on the console, and a YouTube account
+- A phone or PC, to sign in. On the same network as the PS5, it can also control the music
 
-1. Restart the console. Never load YTune over a copy that is already running.
-2. Load your kernel payload (kstuff), then `ytune-card.elf`. The menus restart once.
-3. Wait for the "YTune: ready" notice, then load `ytune-app.elf` to open the page and sign in.
+You do not need the Spotify app.
+
+### 1. Get the two files
+
+| File | What it does | When to load it |
+|---|---|---|
+| `ytune-card.elf` | YTune itself: the player and the Music card | Once after each console restart |
+| `ytune-app.elf` | Opens the YTune page in the console's browser, then exits | Whenever you want the page |
+
+**With [Payload Manager](https://github.com/itsPLK/ps5-payload-manager):**
+
+1. In **Settings**, turn on **Multiple Payload Sources**, then open **Manage Sources**. On the console it shows an
+   address to open on your phone or PC.
+2. Press **Add Source** and paste this URL:
+
+   ```
+   https://raw.githubusercontent.com/toniesjgf-oss/ytune/main/payloads.json
+   ```
+
+3. Install **YTune Card** and **YTune App** from the YTune source.
+
+**By hand:** download both files from the [releases](https://github.com/toniesjgf-oss/ytune/releases) and send them with
+the payload loader you already use.
+
+### 2. Start YTune
+
+1. Save and close your game, then restart the console. Never load YTune over a copy that is already running.
+2. Load kstuff.
+3. Load `ytune-card.elf` **once**. The PS5 menus restart, so the screen can go away for a moment. This is normal.
+4. Wait for the **YTune: ready** notice before you open the Music card.
+
+### 3. Sign in (first time only)
+
+1. The console's browser opens a page with a QR code. If it does not, load `ytune-app.elf`.
+2. Scan the code with a phone on the same network, or open `http://<PS5-IP>:5757` on a PC. To stay on the console,
+   choose **Control here on the PS5**.
+3. Press **Sign in to YouTube**. The page shows a Google address and a code.
+4. Open that address on your phone or PC, type the code and accept with the account that has your music.
+5. The button changes to **Sign out** and your playlists appear on the page.
+
+<p align="center"><img src="assets/sign-in.png" width="300" alt="The YTune page on a phone, showing the Google address and the sign-in code (hidden here) under the Sign in to YouTube button"></p>
+
+The sign-in is kept on the console, so you do not repeat this after a restart.
+
+### 4. Play music
+
+Open the **Music** card from the PS button menu, choose **YTune** and pick a playlist. You can go back to your game: the
+music keeps playing. The page at `http://<PS5-IP>:5757` can also search, or play a pasted playlist link.
+
+### After each restart
+
+YTune does not start by itself. Load kstuff and `ytune-card.elf` again, and wait for **YTune: ready**.
+
+To stop the music program, press **Turn off** on the page. To remove YTune from the menus completely, restart the console.
+
+### If something goes wrong
+
+| What you see | What to do |
+|---|---|
+| **YTune is not running: load ytune-card first** | Load `ytune-card.elf`, wait for **YTune: ready**, then load `ytune-app.elf` |
+| **another copy is already open**, **the previous session was not cleaned up** or **already running** | Restart the console and load it once |
+| **install failed** or **the menus kept restarting** | Restart the console and try again. If it repeats, open an issue with your firmware version and `/data/spotify-card/log.txt` |
+| **could not open the browser** | Open `http://<PS5-IP>:5757` on your phone or PC |
+| The page does not open on the phone | Check that the phone is on the same network as the PS5, not on mobile data or guest Wi-Fi |
+| The sign-in code expired | Press **Sign in to YouTube** again for a new one |
+
+Read the [privacy notes](#privacy-and-security) before you share a log.
 
 <img src="assets/line.svg" alt="" width="100%">
 
@@ -59,17 +122,41 @@ https://raw.githubusercontent.com/toniesjgf-oss/ytune/main/payloads.json
 
 ## Build
 
-On Linux or WSL, with `clang`/`lld` 18, `g++`, `python3` and `node`:
+Only needed if you want to change the code. The steps are for Linux or WSL.
 
-| Variable | What it points to |
-|---|---|
-| `PS5_PAYLOAD_SDK` | the [PS5 Payload SDK](https://github.com/ps5-payload-dev/sdk) |
-| `YTRADIO` | a checkout of [miami-ytradio](https://github.com/tepaseointenso/miami-ytradio) at commit `d2bd374` |
-| `FFMPEG_MIN` | FFmpeg built with miami-ytradio's `tools/build-ffmpeg.sh` |
-| `PORTS` | PS5 builds of curl, OpenSSL, libpsl, zstd, zlib and libiconv, for example from [pacbrew](https://github.com/ps5-payload-dev/pacbrew-repo) |
+1. Install `clang` and `lld` 18, `g++`, `make`, `python3`, `node` and `git`.
+2. Get the dependencies:
 
-Set them in the environment or in a `local.env` file, then run `bash compile.sh`. It runs the tests first and writes
-both files to `dist/`.
+   | Variable | What it points to |
+   |---|---|
+   | `PS5_PAYLOAD_SDK` | the [PS5 Payload SDK](https://github.com/ps5-payload-dev/sdk) |
+   | `YTRADIO` | a checkout of [miami-ytradio](https://github.com/tepaseointenso/miami-ytradio) at commit `d2bd374` |
+   | `FFMPEG_MIN` | FFmpeg built with miami-ytradio's `tools/build-ffmpeg.sh` (step 4) |
+   | `PORTS` | a folder with the `include/` and `lib/` of PS5 builds of curl, OpenSSL, libpsl, zstd, zlib and libiconv, for example from [pacbrew](https://github.com/ps5-payload-dev/pacbrew-repo) |
+
+3. Get YTune, and write your paths in a file called `local.env` inside it (git ignores this file):
+
+   ```bash
+   git clone https://github.com/toniesjgf-oss/ytune.git
+   cd ytune
+   cat > local.env <<'END'
+   PS5_PAYLOAD_SDK=/path/to/ps5-payload-sdk
+   YTRADIO=/path/to/miami-ytradio
+   FFMPEG_MIN=/path/to/ffmpeg-min
+   PORTS=/path/to/ports
+   END
+   ```
+
+4. Build FFmpeg once, from the [FFmpeg 7.0.2 source](https://ffmpeg.org/releases/ffmpeg-7.0.2.tar.xz):
+
+   ```bash
+   source local.env
+   git -C "$YTRADIO" checkout d2bd374
+   PS5_PAYLOAD_SDK="$PS5_PAYLOAD_SDK" FFMPEG_MIN="$FFMPEG_MIN" FFMPEG_SRC=/path/to/ffmpeg-7.0.2 \
+     bash "$YTRADIO/tools/build-ffmpeg.sh"
+   ```
+
+5. Run `bash compile.sh`. It runs the tests first and writes `ytune-card.elf` and `ytune-app.elf` to `dist/`.
 
 <img src="assets/line.svg" alt="" width="100%">
 
