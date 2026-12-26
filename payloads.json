@@ -6,29 +6,29 @@
       "id": "ytune-card",
       "name": "YTune Card",
       "filename": "ytune-card.elf",
-      "url": "https://github.com/toniesjgf-oss/ytune/releases/download/v0.2.0/ytune-card.elf",
-      "source": "https://github.com/toniesjgf-oss/ytune/releases",
+      "url": "https://github.com/Tonitsu-oss/YTune/releases/download/v0.2.0/ytune-card.elf",
+      "source": "https://github.com/Tonitsu-oss/YTune/releases",
       "description": "YouTube Music in the PS5 Music card. Load it once after each restart.",
       "version": "v0.2.0",
       "last_update": "2026-12-26",
       "category": "Media",
       "checksum": "bfafc846cd20a7ca2b7a4d03ec6b04a52780d46913fd8a9327d4bdb837168d32",
       "icon_key": "ytune-card",
-      "details_url": "https://raw.githubusercontent.com/toniesjgf-oss/ytune/main/README.md"
+      "details_url": "https://raw.githubusercontent.com/Tonitsu-oss/YTune/main/README.md"
     },
     {
       "id": "ytune-app",
       "name": "YTune App",
       "filename": "ytune-app.elf",
-      "url": "https://github.com/toniesjgf-oss/ytune/releases/download/v0.1.0/ytune-app.elf",
-      "source": "https://github.com/toniesjgf-oss/ytune/releases",
+      "url": "https://github.com/Tonitsu-oss/YTune/releases/download/v0.1.0/ytune-app.elf",
+      "source": "https://github.com/Tonitsu-oss/YTune/releases",
       "description": "Opens the YTune page on the console, to sign in and choose music. Load YTune Card first.",
       "version": "v0.1.0",
       "last_update": "2026-12-26",
       "category": "Media",
       "checksum": "9e895679b2d53d9f42d0d7d7cc449d2ed745bf6732964e17a442bdaf9a4ef958",
       "icon_key": "ytune-app",
-      "details_url": "https://raw.githubusercontent.com/toniesjgf-oss/ytune/main/README.md"
+      "details_url": "https://raw.githubusercontent.com/Tonitsu-oss/YTune/main/README.md"
     }
   ]
 }

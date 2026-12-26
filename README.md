@@ -54,12 +54,14 @@ You do not need the Spotify app.
 2. Press **Add Source** and paste this URL:
 
    ```
-   https://raw.githubusercontent.com/toniesjgf-oss/ytune/main/payloads.json
+   https://raw.githubusercontent.com/Tonitsu-oss/YTune/main/payloads.json
    ```
+
+   Added the old address, with `toniesjgf-oss`? Remove it and add this one: the GitHub account has a new name.
 
 3. Install **YTune Card** and **YTune App** from the YTune source.
 
-**By hand:** download both files from the [releases](https://github.com/toniesjgf-oss/ytune/releases) and send them with
+**By hand:** download both files from the [releases](https://github.com/Tonitsu-oss/YTune/releases) and send them with
 the payload loader you already use.
 
 ### 2. Start YTune
@@ -140,8 +142,8 @@ Only needed if you want to change the code. The steps are for Linux or WSL.
 3. Get YTune, and write your paths in a file called `local.env` inside it (git ignores this file):
 
    ```bash
-   git clone https://github.com/toniesjgf-oss/ytune.git
-   cd ytune
+   git clone https://github.com/Tonitsu-oss/YTune.git
+   cd YTune
    cat > local.env <<'END'
    PS5_PAYLOAD_SDK=/path/to/ps5-payload-sdk
    YTRADIO=/path/to/miami-ytradio
