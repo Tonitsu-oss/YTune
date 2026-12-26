@@ -16,7 +16,7 @@ music service. No phone, PC or USB drive has to stay connected, and no Spotify a
 > **Experimental.** Tested on one console, firmware 13.20 only. Its hooks and offsets are for that firmware.
 > It changes running system processes: use it at your own risk.
 > The features below are confirmed on that console. The code here is a cleaned-up version of that build: it passes the
-> tests, but this exact version has not run on a console yet.
+> tests, but this exact version, also the one in the v0.1.0 download, has not run on a console yet.
 
 <img src="assets/line.svg" alt="" width="100%">
 
@@ -32,7 +32,13 @@ music service. No phone, PC or USB drive has to stay connected, and no Spotify a
 
 ## Use
 
-You need a PS5 that can load ELF payloads. There are no ready-made downloads: build the two files below.
+You need a PS5 that can load ELF payloads. Get `ytune-card.elf` and `ytune-app.elf` from the
+[releases](https://github.com/toniesjgf-oss/ytune/releases), or add this source in [Payload Manager](https://github.com/itsPLK/ps5-payload-manager)
+to install them from there:
+
+```
+https://raw.githubusercontent.com/toniesjgf-oss/ytune/main/payloads.json
+```
 
 1. Restart the console. Never load YTune over a copy that is already running.
 2. Load your kernel payload (kstuff), then `ytune-card.elf`. The menus restart once.

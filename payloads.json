@@ -1,0 +1,34 @@
+{
+  "name": "YTune",
+  "icons_url": "assets/icons.json",
+  "payloads": [
+    {
+      "id": "ytune-card",
+      "name": "YTune Card",
+      "filename": "ytune-card.elf",
+      "url": "https://github.com/toniesjgf-oss/ytune/releases/download/v0.1.0/ytune-card.elf",
+      "source": "https://github.com/toniesjgf-oss/ytune/releases",
+      "description": "YouTube Music in the PS5 Music card. Load it once after each restart. Firmware 13.20 only.",
+      "version": "v0.1.0",
+      "last_update": "2026-12-26",
+      "category": "Media",
+      "checksum": "3f98f0277754ec0c728940aee34bf54b373da98cd8c8456412e510cf767fc890",
+      "icon_key": "ytune-card",
+      "details_url": "https://raw.githubusercontent.com/toniesjgf-oss/ytune/main/README.md"
+    },
+    {
+      "id": "ytune-app",
+      "name": "YTune App",
+      "filename": "ytune-app.elf",
+      "url": "https://github.com/toniesjgf-oss/ytune/releases/download/v0.1.0/ytune-app.elf",
+      "source": "https://github.com/toniesjgf-oss/ytune/releases",
+      "description": "Opens the YTune page on the console, to sign in and choose music. Load YTune Card first.",
+      "version": "v0.1.0",
+      "last_update": "2026-12-26",
+      "category": "Media",
+      "checksum": "9e895679b2d53d9f42d0d7d7cc449d2ed745bf6732964e17a442bdaf9a4ef958",
+      "icon_key": "ytune-app",
+      "details_url": "https://raw.githubusercontent.com/toniesjgf-oss/ytune/main/README.md"
+    }
+  ]
+}
