@@ -8,7 +8,7 @@
       "filename": "ytune-card.elf",
       "url": "https://github.com/toniesjgf-oss/ytune/releases/download/v0.1.0/ytune-card.elf",
       "source": "https://github.com/toniesjgf-oss/ytune/releases",
-      "description": "YouTube Music in the PS5 Music card. Load it once after each restart. Firmware 13.20 only.",
+      "description": "YouTube Music in the PS5 Music card. Load it once after each restart.",
       "version": "v0.1.0",
       "last_update": "2026-12-26",
       "category": "Media",
