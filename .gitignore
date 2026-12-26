@@ -1,0 +1,9 @@
+dist/
+local.env
+*.elf
+*.o
+*.log
+auth.json
+lib-*.json
+__pycache__/
+.env
