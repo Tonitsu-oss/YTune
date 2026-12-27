@@ -12,7 +12,7 @@ YouTube Music on a jailbreaked PS5, inside the console's own Music card, playing
 YTune answers the Music card's requests with your YouTube Music playlists, and plays the songs through the console's
 music service. No phone, PC or USB drive has to stay connected, and no Spotify app or account is needed.
 
-> **Experimental.** Developed and tested on firmware 13.20. Other firmware is new in v0.3.1: users got sound and the
+> **Experimental.** Developed and tested on firmware 13.20. Other firmware is new in v0.3.2: users got sound and the
 > Music card on 10.01, 14.00 and 14.40 with the test builds, and the player controls on 14.x are still being fixed.
 > It changes running system processes: use it at your own risk.
 
@@ -63,7 +63,7 @@ You do not need the Spotify app.
 
 3. Install **YTune Menu** and **YTune App** from the YTune source.
 
-   Had **YTune Card** before v0.3.1? It is now called **YTune Menu**. Remove the old entry, and never load both.
+   Had **YTune Card** before v0.3.2? It is now called **YTune Menu**. Remove the old entry, and never load both.
 
 **By hand:** download both files from the [releases](https://github.com/Tonitsu-oss/YTune/releases) and send them with
 the payload loader you already use.
