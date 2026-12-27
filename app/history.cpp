@@ -31,21 +31,28 @@ static std::string player_time()
     return signature_time(yt::http::get("https://www.youtube.com/s/player/" + version + "/player_ias.vflset/en_US/base.js", {}, 30).body);
 }
 
+// YouTube's TV app has a music side with its own name; only plays from there go to YouTube Music's history too.
+static const char *const MUSIC = "\"clientVersion\":\"7.20261220.19.00.MUSIC\",\"theme\":\"MUSIC\",\"tvAppInfo\":{\"livingRoomAppMode\":\"LIVING_ROOM_APP_MODE_MUSIC\"}";
+static const char *const VIDEO = "\"clientVersion\":\"7.20260707.07.00\"";
+
 struct Report { std::string play, time; };
 // The addresses for this play, asked with the account: YouTube only counts those. Empty when this player is refused.
-static Report ask(const std::string &token, const std::string &id, const std::string &when, int seconds)
+static Report ask(const char *app, const std::string &token, const std::string &id, const std::string &when, int seconds)
 {
     // 001 after the number: the TV player's own, without it signed-in requests get "The page needs to be reloaded"
     const auto r = yt::http::post_json("https://www.youtube.com/youtubei/v1/player?prettyPrint=false",
         {{"Content-Type", "application/json"}, {"User-Agent", TV}, {"Authorization", "Bearer " + token}},
-        "{\"context\":{\"client\":{\"clientName\":\"TVHTML5\",\"clientVersion\":\"7.20260707.07.00\",\"hl\":\"en\"}},\"contentCheckOk\":true,\"racyCheckOk\":true,"
+        std::string("{\"context\":{\"client\":{\"clientName\":\"TVHTML5\",") + app + ",\"hl\":\"en\"}},\"contentCheckOk\":true,\"racyCheckOk\":true,"
         "\"playbackContext\":{\"contentPlaybackContext\":{\"html5Preference\":\"HTML5_PREF_WANTS\",\"signatureTimestamp\":" + when + "001}},\"videoId\":\"" + id + "\"}", 15);
     yyjson_doc *d = r.http_ok() ? yyjson_read(r.body.data(), r.body.size(), 0) : nullptr;
     std::string nonce;
     while (nonce.size() < 16) nonce += "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"[arc4random_uniform(64)];
     yyjson_val *root = d ? yyjson_doc_get_root(d) : nullptr;
     Report out{play_url(root, "videostatsPlaybackUrl", nonce, seconds), play_url(root, "videostatsWatchtimeUrl", nonce, seconds)};
-    yt::log::line("history %s: %s, http %ld %s %s", id.c_str(), out.play.empty() ? "refused" : "ok", (long)r.status,
+    if (app == MUSIC) // YouTube's own player says so as well
+        for (std::string *url : {&out.play, &out.time})
+            if (!url->empty()) *url += "&c=TVHTML5&cver=7.20261220.19.00.MUSIC&ctheme=MUSIC";
+    yt::log::line("history %s: %s %s, http %ld %s %s", id.c_str(), app == MUSIC ? "music" : "video", out.play.empty() ? "refused" : "ok", (long)r.status,
                   str(at(root, {"playabilityStatus", "status"})).c_str(), str(at(root, {"playabilityStatus", "reason"})).c_str());
     if (d) yyjson_doc_free(d);
     return out;
@@ -60,7 +67,8 @@ void history_add(const std::string &id, int seconds)
     if (token.empty() || id.size() != 11 || !history_on()) return;
     if (when.empty()) when = player_time();
     if (when.empty()) { yt::log::line("history: no player number"); return; }
-    const Report to = ask(token, id, when, seconds);
+    Report to = ask(MUSIC, token, id, when, seconds);
+    if (to.play.empty()) to = ask(VIDEO, token, id, when, seconds);
     if (to.play.empty()) { when.clear(); return; } // perhaps too old: read again for the next song
     for (const std::string &url : {to.play, to.time}) {
         if (url.empty()) continue;

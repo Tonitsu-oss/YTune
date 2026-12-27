@@ -25,7 +25,7 @@ music service. No phone, PC or USB drive has to stay connected, and no Spotify a
 - Play, pause, skip, seek, volume, shuffle and repeat from the console's own controls
 - Song title, artist and square cover art in the PS menu
 - A web page to control it from a phone or PC on the same network: `http://<PS5-IP>:5757`
-- Optional: save what you play to your YouTube history (off until you turn it on, see [below](#save-plays-to-your-youtube-history))
+- Optional: save what you play to your YouTube and YouTube Music history (off until you turn it on, see [below](#save-plays-to-your-youtube-history))
 - Sign in from your phone: scan the QR code on the console and type a short code at Google
 
 <img src="assets/line.svg" alt="" width="100%">
@@ -97,8 +97,8 @@ music keeps playing. The page at `http://<PS5-IP>:5757` can also search, or play
 ### Save plays to your YouTube history
 
 Press **Save to YouTube history** on the page to turn it on. A song counts after 30 seconds, or half of a shorter one. It
-stays on after a restart, and signing out turns it off. It also affects your YouTube recommendations. Experimental:
-confirmed on one account.
+stays on after a restart, and signing out turns it off. The songs go to your YouTube Music history
+too, since v0.3.3. It also affects your YouTube recommendations. Experimental: confirmed on one account.
 
 ### After each restart
 
