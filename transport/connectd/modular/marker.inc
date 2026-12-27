@@ -117,13 +117,15 @@ static void card_meta() {
     std::fclose(f);
     if(!line[0][0])return;
     const std::int32_t user=std::int32_t(std::strtoul(line[3],nullptr,10));
-    if(user)card_awake(user);
-    static bool dumped=false;if(!dumped){card_dump();dumped=true;}
+    if(user&&places.awake)card_awake(user);
+    static bool dumped=false;if(!dumped&&places.texts){card_dump();dumped=true;}
     static char seen[512];
     // The field at 0x11b5 is the one the quick menu shows as the artist; 0x130a is shown after the song name.
     // Empty shows as "Unknown" in the PS menu: an invisible character (zero-width space) keeps it blank.
-    card_put(card_fields[0],line[0]);card_put(card_fields[1],"\xe2\x80\x8b");
-    card_put(card_fields[2],line[1]);card_put(card_fields[3],line[2]);
+    if(places.texts) {
+        card_put(card_fields[0],line[0]);card_put(card_fields[1],"\xe2\x80\x8b");
+        card_put(card_fields[2],line[1]);card_put(card_fields[3],line[2]);
+    }
     // announced again when the picture changes too: it can arrive after the name
     static char picture[512];
     if(std::strcmp(seen,line[0])||std::strcmp(picture,line[2])){std::snprintf(picture,sizeof picture,"%s",line[2]);std::snprintf(seen,sizeof seen,"%s",line[0]);note("CARD song written '%s'",seen);

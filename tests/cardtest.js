@@ -19,7 +19,8 @@ globalThis.fetch = (url) => {
   return Promise.resolve({ ok: true, json: () => Promise.resolve(answers[p.split('?')[0]] || {}) });
 };
 const caps = () => ({ nextCapability: 0, previousCapability: 0, shuffleCapability: 0, seekCapability: 0, loopModeCapability: 0 });
-const info = () => ({ result: 0, progressMs: 1, durationMs: 119999, srcId: 3, serviceType: 1, shuffleMode: 0, repeatMode: 0, volumeLevel: 0, total: 1, offset: 0, contextUri: '', capabilities: caps() });
+let source = 3;
+const info = () => ({ result: 0, progressMs: 1, durationMs: 119999, srcId: source, serviceType: 1, shuffleMode: 0, repeatMode: 0, volumeLevel: 0, total: 1, offset: 0, contextUri: '', capabilities: caps() });
 const media = {};
 ['PlayMediaUri', 'SeekMedia', 'PlayerCommand', 'SetMediaVolume', 'GetServiceCapabilities'].forEach((n) => {
   media[n] = (a) => { native.push([n, a]); return Promise.resolve(n === 'GetServiceCapabilities' ? { capabilities: caps() } : { result: 0 }); };
@@ -67,7 +68,30 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   }
   native.length = 0; asked.length = 0;
   await media.PlayerCommand({ command: 'toggle', srcId: 3 });
-  check('pause still handled by the console', native.length === 1 && !asked.length);
+  await wait(50);
+  answers['/api/now'].paused = true; // the console did it
+  await wait(1500);
+  check('pause still handled by the console', native.length === 1 && !asked.includes('/api/pause') && !asked.includes('/api/resume'));
+  answers['/api/now'].paused = false; asked.length = 0;
+  await media.PlayerCommand({ command: 'toggle', srcId: 3 });
+  await wait(1500);
+  check('pause the console ignores is done by YTune', asked.filter((p) => p === '/api/pause').length === 1 && !asked.includes('/api/resume'));
+  answers['/api/now'].paused = true; asked.length = 0;
+  await media.PlayerCommand({ command: 'toggle', srcId: 3 });
+  await wait(1500);
+  check('play the console ignores is done by YTune', asked.includes('/api/resume') && !asked.includes('/api/pause'));
+  answers['/api/now'].paused = false; asked.length = 0;
+  await media.PlayerCommand({ command: 'toggle', srcId: 3 });
+  await wait(100);
+  await media.PlayerCommand({ command: 'toggle', srcId: 3 });
+  await wait(1500);
+  check('two quick presses cancel out', !asked.includes('/api/pause') && !asked.includes('/api/resume'));
+  asked.length = 0;
+  source = 0;
+  await media.PlayerCommand({ command: 'toggle', srcId: 9 });
+  await wait(1500);
+  check('a press for other music leaves YTune alone', !asked.includes('/api/pause') && !asked.includes('/api/resume'));
+  source = 3;
   await media.SetMediaVolume({ volumeLevel: 15, mediaSrcType: 512 });
   check('volume 15 -> 60%', asked.includes('/api/volume?v=60'));
   const now = await media.GetCurrentPlayInfo({});

@@ -1,4 +1,4 @@
-#include "library_parse.h"
+#include "history.h"
 #include <cassert>
 #include <cstdio>
 int main()
@@ -54,5 +54,18 @@ int main()
     assert(p);
     const auto discs = releases_parse(yyjson_doc_get_root(p));
     assert(discs.size() == 1 && discs[0].id == "OLAK5uy_d" && discs[0].title == "Disc" && discs[0].subtitle == "Single • 2026" && discs[0].thumb == "https://b");
+    const auto report = [](const char *kind, const std::string &url) {
+        const std::string json = "{\"playbackTracking\":{\"" + std::string(kind) + "\":{\"baseUrl\":\"" + url + "\"}}}";
+        yyjson_doc *t = yyjson_read(json.data(), json.size(), 0);
+        const std::string out = play_url(yyjson_doc_get_root(t), kind, "n", 30);
+        yyjson_doc_free(t);
+        return out;
+    };
+    const std::string stats = "https://s.youtube.com/api/stats/";
+    assert(report("videostatsPlaybackUrl", stats + "playback?docid=x&el=leanback&len=9") == stats + "playback?docid=x&len=9&ver=2&el=detailpage&cmt=30&cpn=n");
+    assert(report("videostatsWatchtimeUrl", stats + "watchtime?docid=x&el=leanback") == stats + "watchtime?docid=x&ver=2&el=detailpage&cmt=30&cpn=n&st=0&et=30");
+    assert(report("videostatsPlaybackUrl", "https://s.youtube.com.evil.example/api/stats/playback?docid=x").empty() && report("videostatsPlaybackUrl", "").empty()); // the token stays with YouTube
+    assert(signature_time("a.sts:b;c={signatureTimestamp:20810}") == "20810" && signature_time("sts:12") .empty());
+    assert(!history_counts(29, 200) && history_counts(30, 200) && history_counts(10, 20) && !history_counts(9, 20) && !history_counts(5, 0));
     puts("library ok");
 }

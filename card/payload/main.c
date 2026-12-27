@@ -308,10 +308,10 @@ volatile int msn_card_ready;
 
 int main(void) {
     signal(SIGPIPE, SIG_IGN);
-    syscall(SYS_thr_set_name, -1, "ytune-card.elf");
+    syscall(SYS_thr_set_name, -1, "ytune-menu.elf");
     mkdir(DIR, 0755);
     int s = listen_local();
-    if (s < 0) { toast("YTune card: already running"); return 0; }
+    if (s < 0) { toast("YTune menu: already running"); return 0; }
 
     uint8_t rnd[16];
     arc4random_buf(rnd, sizeof(rnd));
@@ -327,16 +327,16 @@ int main(void) {
     pid_t pid = find_pid("SceShellUI");
     int rc = pid > 0 && hermes_ready(pid) ? install(pid) : -1;
     if (rc < 0) usleep(1500000); /* when the attempt took the menus down, they come back and are hooked below */
-    if (rc < 0 && find_pid("SceShellUI") == pid) { toast("YTune card: install failed, see /data/spotify-card/log.txt"); return 1; }
+    if (rc < 0 && find_pid("SceShellUI") == pid) { toast("YTune menu: install failed, see /data/spotify-card/log.txt"); return 1; }
     /* The card is already loaded, so the menus have to start once more with the hook in place. */
-    if (rc >= 0) shellui_coord_request("YTune card", pid, SHELLUI_COORD_IMMEDIATE, SHELLUI_COORD_IMMEDIATE);
+    if (rc >= 0) shellui_coord_request("YTune menu", pid, SHELLUI_COORD_IMMEDIATE, SHELLUI_COORD_IMMEDIATE);
 
     time_t restarts[4] = {0};
     for (unsigned tick = 0;; tick++) {
         usleep(200000);
         shellui_coord_tick(pid, quiet);
         if (tick % 5) continue;
-        if (exists(DIR "/stop")) { say("stopped on request"); toast("YTune card: stopped"); return 0; }
+        if (exists(DIR "/stop")) { say("stopped on request"); toast("YTune menu: stopped"); return 0; }
         pid_t now = find_pid("SceShellUI");
         if (now <= 0 || now == pid) continue;
         int planned = shellui_coord_was_intentional(pid);
@@ -346,7 +346,7 @@ int main(void) {
             restarts[3] = time(NULL);
             if (restarts[1] && restarts[3] - restarts[1] < 120) {
                 say("SceShellUI restarted three times in two minutes, giving up");
-                toast("YTune card: turned off, the menus kept restarting");
+                toast("YTune menu: turned off, the menus kept restarting");
                 return 1;
             }
         }

@@ -28,7 +28,7 @@ int main()
     a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     const bool up = s >= 0 && !connect(s, (sockaddr *)&a, sizeof a);
     if (s >= 0) close(s);
-    if (!up) { say("YTune is not running: load ytune-card first"); return 1; }
+    if (!up) { say("YTune is not running: load ytune-menu first"); return 1; }
 
     // As in the SDK's browser sample: the user service first, or the launch is refused.
     sceUserServiceInitialize(nullptr);

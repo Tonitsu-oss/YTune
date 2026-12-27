@@ -160,7 +160,12 @@ static void find_places(const Request& q) {
             n+=0x1000;
         }
         const auto at=[&](const char* name){const auto v=export_of(q.shell_pid,media,name);return v>=base?std::size_t(v-base):n;};
-        missing=PlaceFinder(code,n).find({at("SetServiceType"),at("GetServiceType"),at("GetCurrentSrcId"),at("GetMediaPlaybackInfo")},p);
+        const PlaceFinder finder(code,n);
+        const MediaExports e{at("SetServiceType"),at("GetServiceType"),at("GetCurrentSrcId"),at("GetMediaPlaybackInfo")};
+        missing=finder.find(e,p);
+        char read[256]{};std::size_t used=0;
+        finder.fields(e.info,[&](unsigned f){if(used+6<sizeof read)used+=std::size_t(std::snprintf(read+used,sizeof read-used," %x",f));});
+        note("PLACES exports=%zx/%zx/%zx/%zx texts=%u awake=%u fields:%s",e.set_type,e.get_type,e.current,e.info,unsigned(p.texts),unsigned(p.awake),read);
         std::free(code);
         note("PLACES code=%zx type=%llx table=%llx show=%llx hide=%llx",n,(unsigned long long)p.type,(unsigned long long)p.table,
             (unsigned long long)p.show,(unsigned long long)p.hide);

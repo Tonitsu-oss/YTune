@@ -9,7 +9,7 @@
 namespace pcm_transport {
 struct Places {
     std::uint64_t signature=0x31534543414c5059ULL,token=0,type=0,table=0,show=0,hide=0,shuffle=0;
-    std::uint64_t found=0;
+    std::uint64_t found=0,texts=0,awake=0; // texts, awake: the entry's fields are where card_meta and card_awake write them
     bool ok() const {return signature==0x31534543414c5059ULL&&found==1;}
 };
 constexpr std::uint32_t entry_size=0x27d0;
@@ -44,6 +44,11 @@ class PlaceFinder {
         return false;
     }
 public:
+    // For the log: the fields the info function reads from an entry, lea reg,[reg+field].
+    template<class F> void fields(std::size_t info,F each) const {
+        for(std::size_t i=info;i<info+0x600&&i+7<=size;++i)
+            if((code[i]&0xf8)==0x48&&code[i+1]==0x8d&&(code[i+2]&0xc0)==0x80&&(code[i+2]&7)!=4&&word(i+3)<entry_size)each(word(i+3));
+    }
     PlaceFinder(const unsigned char* bytes,std::size_t n):code(bytes),size(n){}
     const char* find(const MediaExports& e,Places& p) const {
         const std::size_t furthest=size>0x700?size-0x700:0;
@@ -54,9 +59,12 @@ public:
         const auto at=lea(e.current,0x30);
         if(at>=size)return "table";
         p.table=target(at,7);
-        // the size of an entry and its texts: title, artist, album, cover
         if(!holds(e.current,0x30,entry_size))return "entry size";
-        for(std::uint32_t text:{0x1060U,0x130aU,0x11b5U,0x145fU})if(!holds(e.info,0x600,text))return "entry texts";
+        // Not on every firmware (14.40). Without them the entry still gives the menus their play, pause and time bar;
+        // the card script fills in the names.
+        const auto known=[&](std::initializer_list<std::uint32_t> fields){for(auto f:fields)if(!holds(0,size,f))return 0;return 1;};
+        p.texts=known({0x1060,0x130a,0x11b5,0x145f}); // title, artist, album, cover
+        p.awake=known({0x2580,0x2594,0x259c});
         unsigned shows=0,hides=0;
         for(std::size_t i=16;i+0x100<=size;i+=16) {
             // a function of (source, type): type 0 stands for the current one

@@ -15,7 +15,6 @@ python3 "$D/tests/listtest.py"
 python3 "$D/tests/slottest.py"
 python3 "$D/tests/placetest.py"
 node "$D/tests/cardtest.js" >/tmp/cardtest.log & cardtest=$!
-bash "$D/transport/connectd/modular/test.sh" >/tmp/transporttest.log 2>&1 & transporttest=$!
 g++ -std=c++17 -I"$D/app" "$D/tests/tidy_test.cpp" -o /tmp/tidytest && /tmp/tidytest >/tmp/tidytest.log || { cat /tmp/tidytest.log; exit 1; }
 Y=$YTRADIO/vendor/yt
 gcc -c "$Y/third_party/yyjson/yyjson.c" -o /tmp/yyjson_test.o
@@ -29,6 +28,7 @@ rm -rf "$B" && mkdir -p "$B" && cp -r "$D/card" "$B/card"
 # the music program
 S="$D/app"
 cp -r "$D/transport" "$B/transport"; REPO="$B/transport"
+bash "$D/transport/connectd/modular/test.sh" >/tmp/transporttest.log 2>&1 & transporttest=$! # after the copy: it builds inside that folder
 M=$YTRADIO
 integration=$REPO/connectd/modular
 sdk=$PS5_PAYLOAD_SDK
@@ -43,7 +43,7 @@ add() { objects+=("$out/obj/$1.o"); }
 "$cc" -O2 "${inc[@]}" -c "$M/src/console_curl.c" -o "$out/obj/console_curl.o"; add console_curl
 "$cc" -O2 -I"$M/vendor/yt" -c "$M/vendor/yt/third_party/yyjson/yyjson.c" -o "$out/obj/yyjson.o"; add yyjson
 "$cc" -O2 -c "$M/vendor/qrcodegen/qrcodegen.c" -o "$out/obj/qrcodegen.o"; add qrcodegen
-for f in "$S/ytm_spotify.cpp" "$S/tv.cpp" "$M/src/account.cpp" "$S/source_retry.cpp" "$S/library.cpp" "$M/src/decode.cpp" "$M/src/http_curl.cpp" \
+for f in "$S/ytm_spotify.cpp" "$S/tv.cpp" "$M/src/account.cpp" "$S/source_retry.cpp" "$S/library.cpp" "$S/history.cpp" "$M/src/decode.cpp" "$M/src/http_curl.cpp" \
          "$M"/vendor/yt/yt/{types,http,innertube,decipher,log,auth}.cpp; do
   [ -f "$f" ] || continue
   n=$(basename "$f" .cpp)
@@ -58,7 +58,7 @@ wait "$transporttest" || { cat /tmp/transporttest.log; exit 1; }
   -lSceNet -lSceNotification -lSceSystemService -lSceUserService -lkernel_sys -lSceLibcInternal \
   -Wl,--wrap=fcntl -Wl,--gc-sections
 "$sdk/bin/prospero-strip" --strip-debug "$out/ytmusic.elf"
-cp "$out/ytmusic.elf" "$DIST/ytune-card.elf"
+cp "$out/ytmusic.elf" "$DIST/ytune-menu.elf"
 ls -l "$out/ytmusic.elf"; readelf -d "$out/ytmusic.elf" | grep NEEDED
 "$sdk/bin/prospero-clang++" -O2 -Wall "$D/app/open_page.cpp" -lkernel_sys -lSceSystemService -lSceUserService -o "$DIST/ytune-app.elf"
 ls -l "$DIST"

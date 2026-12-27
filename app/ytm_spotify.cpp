@@ -52,6 +52,7 @@ static const int PORT = 5757;
 static std::mutex lock_;
 static std::vector<Track> queue_;
 #include "tidy.h"
+#include "history.h"
 
 static size_t index_ = 0;
 static std::atomic<long> seek_ms_{-1}, length_ms_{0};
@@ -239,7 +240,8 @@ static void player()
 {
     int failures = 0;
     Song last; // kept so that a seek does not fetch the song again
-    bool repeated = false;
+    bool repeated = false, counted = false;
+    long long heard = 0; // frames of this play, seeks aside
     for (;;) {
         Track track;
         unsigned epoch = song_epoch_.load();
@@ -258,6 +260,7 @@ static void player()
                 if (index_ < queue_.size() && queue_[index_].id == song.track.id) queue_[index_] = song.track;
             }
             const long at = seek_ms_.exchange(-1);
+            if (at < 0 || last.track.id != track.id) { heard = 0; counted = false; }
             if (at < 0 && !(repeated && last.track.id == track.id)) { // no notice every time round
                 const Named shown = tidy(song.track.title, song.track.artist);
                 // the cover can take seconds: the song does not wait for it
@@ -275,12 +278,21 @@ static void player()
             double started = 0;
             size_t skip = (size_t)(start * 48000);
             frames_ = (long long)skip;
+            auto play = [&](const int16_t *pcm, size_t frames) {
+                if (!feed(pcm, frames, epoch)) return false;
+                heard += (long long)frames;
+                if (!counted && history_counts(heard / 48000.0, song.length_s)) {
+                    counted = true;
+                    if (history_on()) std::thread(history_add, track.id, (int)(heard / 48000)).detach();
+                }
+                return true;
+            };
             PcmSink sink = [&](const int16_t *pcm, size_t frames) {
-                if (started > 0 || !skip) return feed(pcm, frames, epoch);
+                if (started > 0 || !skip) return play(pcm, frames);
                 const size_t drop = std::min(skip, frames); // the decoder could not seek: run up to the point
                 skip -= drop;
                 if (epoch != song_epoch_.load()) return false;
-                return drop == frames || feed(pcm + drop * 2, frames - drop, epoch);
+                return drop == frames || play(pcm + drop * 2, frames - drop);
             };
             bool done;
             if (song.remote) {
@@ -579,7 +591,7 @@ static std::string status(bool whole = true)
                     ",\"state\":" + std::to_string(usb_transport_state()) + ",\"volume\":" + std::to_string(volume_) +
                     ",\"position\":" + std::to_string(frames_.load() / 48) + ",\"duration\":" + std::to_string(length_ms_.load()) +
                     ",\"repeat\":" + std::to_string(repeat_) + ",\"index\":" + std::to_string(index_) + ",\"total\":" + std::to_string(queue_.size()) + ",\"list\":" + quote(list_name_) +
-                    ",\"error\":" + quote(error_) + ",\"account\":" + account_json() + ",\"queue\":[";
+                    ",\"error\":" + quote(error_) + ",\"history\":" + (history_on() ? "true" : "false") + ",\"account\":" + account_json() + ",\"queue\":[";
     const size_t from = whole ? 0 : std::min(index_, queue_.size()), to = whole ? queue_.size() : std::min(from + 2, queue_.size());
     for (size_t i = from; i < to; i++) {
         if (i > from) j += ',';
@@ -717,6 +729,7 @@ static void serve(int fd)
             std::lock_guard<std::mutex> g(lock_);
             repeat_ = std::min(2, std::max(0, atoi(param(query, "m").c_str())));
         }
+        else if (path == "/api/history") history_set(param(query, "on") == "1");
         else if (path == "/api/shuffle") {
             std::lock_guard<std::mutex> g(lock_);
             shuffle_upcoming();
@@ -735,6 +748,7 @@ static void serve(int fd)
         } else if (path == "/api/login") account_login();
         else if (path == "/api/logout") {
             account_logout();
+            history_set(false); // the next account decides for itself
             unlink(lists_file_.c_str());
             std::lock_guard<std::mutex> g(card_lock_); // the next account has other lists
             card_lists_.clear();

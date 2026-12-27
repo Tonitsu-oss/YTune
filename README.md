@@ -1,7 +1,7 @@
 <p align="center"><img src="assets/banner.png" alt="YTune: YouTube Music in the PS5's own Music card"></p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/PS5_firmware-13.20-e0203c?style=for-the-badge&labelColor=3a0a12" alt="PS5 firmware 13.20">
+  <img src="https://img.shields.io/badge/PS5_firmware-tested_on_13.20-e0203c?style=for-the-badge&labelColor=3a0a12" alt="Tested on PS5 firmware 13.20">
   <img src="https://img.shields.io/badge/status-experimental-ff5a1f?style=for-the-badge&labelColor=3a0a12" alt="Status: experimental">
   <img src="https://img.shields.io/badge/license-GPL--3.0-e0203c?style=for-the-badge&labelColor=3a0a12" alt="License: GPL-3.0">
 </p>
@@ -12,9 +12,9 @@ YouTube Music on a jailbreaked PS5, inside the console's own Music card, playing
 YTune answers the Music card's requests with your YouTube Music playlists, and plays the songs through the console's
 music service. No phone, PC or USB drive has to stay connected, and no Spotify app or account is needed.
 
-> **Experimental.** Tested on one console, firmware 13.20 only. Its hooks and offsets are for that firmware.
+> **Experimental.** Developed and tested on firmware 13.20. Other firmware is new in v0.3.1: users got sound and the
+> Music card on 10.01, 14.00 and 14.40 with the test builds, and the player controls on 14.x are still being fixed.
 > It changes running system processes: use it at your own risk.
-> v0.2.0 runs on that console.
 
 <img src="assets/line.svg" alt="" width="100%">
 
@@ -25,6 +25,7 @@ music service. No phone, PC or USB drive has to stay connected, and no Spotify a
 - Play, pause, skip, seek, volume, shuffle and repeat from the console's own controls
 - Song title, artist and square cover art in the PS menu
 - A web page to control it from a phone or PC on the same network: `http://<PS5-IP>:5757`
+- Optional: save what you play to your YouTube history (off until you turn it on, see [below](#save-plays-to-your-youtube-history))
 - Sign in from your phone: scan the QR code on the console and type a short code at Google
 
 <img src="assets/line.svg" alt="" width="100%">
@@ -33,19 +34,20 @@ music service. No phone, PC or USB drive has to stay connected, and no Spotify a
 
 ### What you need
 
-- A jailbroken PS5 on firmware 13.20 (the only one tested) that can load ELF payloads
+- A jailbroken PS5 that can load ELF payloads. Firmware 13.20 is the one it is tested on
 - Your kernel payload (kstuff)
 - An internet connection on the console, and a YouTube account
 - A phone or PC, to sign in. On the same network as the PS5, it can also control the music
 
 You do not need the Spotify app.
 
-### 1. Get the two files
+### 1. Get the files
 
 | File | What it does | When to load it |
 |---|---|---|
-| `ytune-card.elf` | YTune itself: the player and the Music card | Once after each console restart |
+| `ytune-menu.elf` | YTune itself: the player and the Music card | Once after each console restart |
 | `ytune-app.elf` | Opens the YTune page in the console's browser, then exits | Whenever you want the page |
+| `YTune-app.zip` | Optional: the same as `ytune-app.elf`, as an app for the Media tab. New, not confirmed yet | Install the folder inside with your usual homebrew loader |
 
 **With [Payload Manager](https://github.com/itsPLK/ps5-payload-manager):**
 
@@ -59,7 +61,9 @@ You do not need the Spotify app.
 
    Added the old address, with `toniesjgf-oss`? Remove it and add this one: the GitHub account has a new name.
 
-3. Install **YTune Card** and **YTune App** from the YTune source.
+3. Install **YTune Menu** and **YTune App** from the YTune source.
+
+   Had **YTune Card** before v0.3.1? It is now called **YTune Menu**. Remove the old entry, and never load both.
 
 **By hand:** download both files from the [releases](https://github.com/Tonitsu-oss/YTune/releases) and send them with
 the payload loader you already use.
@@ -69,7 +73,7 @@ the payload loader you already use.
 1. Save and close your game, then restart the console. Never load YTune over a copy that is already running.
 2. Load kstuff.
 3. Load nanoDNS (or a similar DNS payload).
-4. Load `ytune-card.elf` **once**. The PS5 menus restart, so the screen can go away for a moment. This is normal.
+4. Load `ytune-menu.elf` **once**. The PS5 menus restart, so the screen can go away for a moment. This is normal.
 5. Wait for the **YTune: ready** notice before you open the Music card.
 
 ### 3. Sign in (first time only)
@@ -90,9 +94,15 @@ The sign-in is kept on the console, so you do not repeat this after a restart.
 Open the **Music** card from the PS button menu, choose **YTune** and pick a playlist. You can go back to your game: the
 music keeps playing. The page at `http://<PS5-IP>:5757` can also search, or play a pasted playlist link.
 
+### Save plays to your YouTube history
+
+Press **Save to YouTube history** on the page to turn it on. A song counts after 30 seconds, or half of a shorter one. It
+stays on after a restart, and signing out turns it off. It also affects your YouTube recommendations. Experimental:
+confirmed on one account.
+
 ### After each restart
 
-YTune does not start by itself. Load kstuff, nanoDNS (or a similar DNS payload) and `ytune-card.elf` again, and wait for **YTune: ready**.
+YTune does not start by itself. Load kstuff, nanoDNS (or a similar DNS payload) and `ytune-menu.elf` again, and wait for **YTune: ready**.
 
 To stop the music program, press **Turn off** on the page. To remove YTune from the menus completely, restart the console.
 
@@ -100,7 +110,7 @@ To stop the music program, press **Turn off** on the page. To remove YTune from 
 
 | What you see | What to do |
 |---|---|
-| **YTune is not running: load ytune-card first** | Load `ytune-card.elf`, wait for **YTune: ready**, then load `ytune-app.elf` |
+| **YTune is not running: load ytune-menu first** | Load `ytune-menu.elf`, wait for **YTune: ready**, then load `ytune-app.elf` |
 | **another copy is already open**, **the previous session was not cleaned up** or **already running** | Restart the console and load it once |
 | **install failed** or **the menus kept restarting** | Restart the console and try again. If it repeats, open an issue with your firmware version and `/data/spotify-card/log.txt` |
 | **could not open the browser** | Open `http://<PS5-IP>:5757` on your phone or PC |
@@ -121,6 +131,7 @@ Read the [privacy notes](#privacy-and-security) before you share a log.
   `/data/ytm` folder**.
 - Logs are in `/data/ytm/ytm.log` and `/data/spotify-card/`. They contain song and playlist names, playlist ids and
   searches. Read them before you attach them to an issue.
+- What you play is reported to your YouTube history only if you turn that on.
 - YTune talks to YouTube and Google only. It has no server of its own and collects nothing.
 
 <img src="assets/line.svg" alt="" width="100%">
@@ -161,7 +172,7 @@ Only needed if you want to change the code. The steps are for Linux or WSL.
      bash "$YTRADIO/tools/build-ffmpeg.sh"
    ```
 
-5. Run `bash compile.sh`. It runs the tests first and writes `ytune-card.elf` and `ytune-app.elf` to `dist/`.
+5. Run `bash compile.sh`. It runs the tests first and writes `ytune-menu.elf` and `ytune-app.elf` to `dist/`.
 
 <img src="assets/line.svg" alt="" width="100%">
 
@@ -181,6 +192,8 @@ Only needed if you want to change the code. The steps are for Linux or WSL.
   is based on it (GPL-3.0)
 - [ps5-spotify-card](https://github.com/Maksio2019/ps5-spotify-card) by Maksio2019: the Music card hook (MIT)
 - [ps5-discord-ng](https://github.com/geodox/ps5-discord-ng) by geodox: process attach and hook discovery (MIT)
+- [ps5-native-app-boilerplate](https://github.com/BlackBearRevived/ps5-native-app-boilerplate) by BlackBearReloaded: the
+  base and the clean-room libc of the app in `YTune-app.zip` (GPL-3.0). Its source is `YTune-app-source.zip` in the release
 - [shsrv](https://github.com/ps5-payload-dev/shsrv) by John Törnblom: the ELF loader (GPL-3.0-or-later)
 
 <img src="assets/line.svg" alt="" width="100%">

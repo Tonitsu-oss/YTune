@@ -527,6 +527,26 @@
       log('seek', JSON.stringify([].slice.call(arguments)), at);
       return at == null ? null : msn('/api/seek?ms=' + Math.round(at)).then(function () { return { result: 0 }; });
     }
+    /* Play and pause belong to the console, but on some firmware it ignores the press from the quick menu.
+       So look a moment later, and when nothing changed do it here; YTune then pauses the console's source too. */
+    var presses = 0, wanted = null;
+    function pressed(what) {
+      var press = ++presses;
+      var target = /toggle/i.test(what) ? (wanted != null ? Promise.resolve(!wanted) : msn('/api/now').then(function (s) { return !s.paused; }))
+        : Promise.resolve(/pause/i.test(what));
+      target.then(function (stop) {
+        if (press !== presses) return;
+        wanted = stop;
+        return pause(1200).then(function () { return press === presses ? Promise.all([msn('/api/now'), realInfo.call(media, { serviceType: SPOTIFY_SERVICE })]) : null; }).then(function (r) {
+          if (!r || press !== presses) return;
+          wanted = null;
+          /* without a source of ours, the press was for other music */
+          if (!!r[0].paused === stop || !(r[1] && r[1].srcId > 0)) return;
+          log('the console ignored', what, 'source', r[1].srcId, 'so YTune does it');
+          return msn(stop ? '/api/pause' : '/api/resume').then(refresh).then(function () { S.emit(stop ? 'PAUSE' : 'PLAY'); });
+        });
+      }).catch(function (e) { if (press === presses) wanted = null; log('press:', e && e.message); });
+    }
     wrap('SeekMedia', seek);
     wrap('SetMediaTime', seek);
     wrap('PlayerCommand', function (c) {
@@ -542,7 +562,10 @@
         shuffled = /off/i.test(what) ? 0 : /_on$/i.test(what) ? 1 : c.shuffleMode != null ? +c.shuffleMode : 1 - shuffled;
         path = shuffled ? '/api/shuffle' : '/api/unshuffle';
       }
-      if (!path) return null;
+      if (!path) {
+        if (/^(toggle|play|pause|resume)$/i.test(what)) pressed(what);
+        return null;
+      }
       log('card', what, path);
       return msn(path).then(function () {
         if (/shuffle/i.test(what) && S.emit) setTimeout(function () { S.emit('SHUFFLE_CHANGE'); }, 500);

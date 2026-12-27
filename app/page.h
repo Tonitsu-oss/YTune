@@ -82,9 +82,10 @@ function show(s){st=s;var t=s.queue[s.index];
  $("artist").textContent=(t?t.artist:"")+(s.paused?" · paused":"")+(s.loading?" · loading…":"");
  $("cover").style.backgroundImage=t?'url("'+encodeURI(decodeURI(t.cover||thumb(t.id)))+'")':"";
  if(s.error)$("err").textContent=why(s.error);if(document.activeElement!=$("vol"))$("vol").value=s.volume;red();
- var a=s.account,box=$("acc"),key=JSON.stringify(a);
- if(box.dataset.k!=key){var was=box.dataset.k;box.dataset.k=key;box.replaceChildren();var b=el("button","",a.signed_in?"Sign out":"Sign in to YouTube");
+ var a=s.account,box=$("acc"),key=JSON.stringify([a,s.history]);
+ if(box.dataset.k!=key){var was=box.dataset.k&&box.dataset.in!=String(a.signed_in);box.dataset.in=a.signed_in;box.dataset.k=key;box.replaceChildren();var b=el("button","",a.signed_in?"Sign out":"Sign in to YouTube");
   b.onclick=function(){cmd(a.signed_in?"logout":"login")};box.append(b);
+  if(a.signed_in){var h=el("button","","Save to YouTube history: "+(s.history?"on":"off"));h.onclick=function(){cmd("history?on="+(s.history?0:1))};box.append(h)}
   if(!a.signed_in&&a.code)box.append(el("div","","Open "+a.url+" and type the code "+a.code));
   if(!a.signed_in&&a.error)box.append(el("div","",why(a.error)));
   if(was&&a.signed_in&&tab!="queue")go(tab)}
